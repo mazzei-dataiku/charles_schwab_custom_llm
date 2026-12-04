@@ -164,6 +164,16 @@ def test_dataiku_messages_to_gemini_tool_calls_and_outputs_multiple_and_repeated
 
     user_parts = payload["contents"][1]["parts"]
     assert [p["functionResponse"]["name"] for p in user_parts] == ["t", "t", "u"]
+    assert [p["functionResponse"]["response"]["callId"] for p in user_parts] == [
+        "c1",
+        "c2",
+        "c3",
+    ]
+    assert [p["functionResponse"]["response"]["output"] for p in user_parts] == [
+        "o1",
+        "o2",
+        "err: boom",
+    ]
 
 
 def test_dataiku_messages_to_gemini_groups_separate_tool_result_messages():
@@ -203,6 +213,119 @@ def test_dataiku_messages_to_gemini_groups_separate_tool_result_messages():
         "c1",
         "c2",
     ]
+    assert [p["functionResponse"]["response"]["output"] for p in response_parts] == [
+        "one",
+        "two",
+    ]
+
+
+def test_dataiku_messages_to_gemini_orders_reversed_separate_tool_messages_by_call_order():
+    from vertexai_shared import gemini
+
+    payload = gemini.dataiku_messages_to_gemini(
+        messages=[
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "account1_call",
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "arguments": '{"account":"account1"}',
+                        },
+                    },
+                    {
+                        "id": "account2_call",
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "arguments": '{"account":"account2"}',
+                        },
+                    },
+                ],
+            },
+            {
+                "role": "tool",
+                "toolOutputs": [
+                    {"callId": "account2_call", "output": "account2 balance"}
+                ],
+            },
+            {
+                "role": "tool",
+                "toolOutputs": [
+                    {"callId": "account1_call", "output": "account1 balance"}
+                ],
+            },
+        ]
+    )
+
+    call_parts = payload["contents"][0]["parts"]
+    assert [p["functionCall"]["args"]["account"] for p in call_parts] == [
+        "account1",
+        "account2",
+    ]
+
+    response_parts = payload["contents"][1]["parts"]
+    assert [p["functionResponse"]["name"] for p in response_parts] == [
+        "lookup",
+        "lookup",
+    ]
+    assert [p["functionResponse"]["response"]["callId"] for p in response_parts] == [
+        "account1_call",
+        "account2_call",
+    ]
+    assert [p["functionResponse"]["response"]["output"] for p in response_parts] == [
+        "account1 balance",
+        "account2 balance",
+    ]
+
+
+def test_dataiku_messages_to_gemini_orders_reversed_single_tool_outputs_array_by_call_order():
+    from vertexai_shared import gemini
+
+    payload = gemini.dataiku_messages_to_gemini(
+        messages=[
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "first_call",
+                        "type": "function",
+                        "function": {"name": "first", "arguments": '{"step":1}'},
+                    },
+                    {
+                        "id": "second_call",
+                        "type": "function",
+                        "function": {"name": "second", "arguments": '{"step":2}'},
+                    },
+                ],
+            },
+            {
+                "role": "tool",
+                "toolOutputs": [
+                    {"callId": "second_call", "output": "second output"},
+                    {"callId": "first_call", "output": "first output"},
+                ],
+            },
+        ]
+    )
+
+    response_parts = payload["contents"][1]["parts"]
+    assert [p["functionResponse"]["name"] for p in response_parts] == [
+        "first",
+        "second",
+    ]
+    assert [p["functionResponse"]["response"]["callId"] for p in response_parts] == [
+        "first_call",
+        "second_call",
+    ]
+    assert [p["functionResponse"]["response"]["output"] for p in response_parts] == [
+        "first output",
+        "second output",
+    ]
 
 
 def test_dataiku_messages_to_gemini_preserves_repeated_function_call_ids():
@@ -217,25 +340,41 @@ def test_dataiku_messages_to_gemini_preserves_repeated_function_call_ids():
                     {
                         "id": "same_name_1",
                         "type": "function",
-                        "function": {"name": "lookup", "arguments": "{}"},
+                        "function": {
+                            "name": "lookup",
+                            "arguments": '{"account":"account1"}',
+                        },
                     },
                     {
                         "id": "same_name_2",
                         "type": "function",
-                        "function": {"name": "lookup", "arguments": "{}"},
+                        "function": {
+                            "name": "lookup",
+                            "arguments": '{"account":"account2"}',
+                        },
                     },
                 ],
             },
             {
                 "role": "tool",
-                "toolOutputs": [{"callId": "same_name_2", "output": "two"}],
+                "toolOutputs": [
+                    {"callId": "same_name_2", "output": "account2 result"}
+                ],
             },
             {
                 "role": "tool",
-                "toolOutputs": [{"callId": "same_name_1", "output": "one"}],
+                "toolOutputs": [
+                    {"callId": "same_name_1", "output": "account1 result"}
+                ],
             },
         ]
     )
+
+    call_parts = payload["contents"][0]["parts"]
+    assert [p["functionCall"]["args"]["account"] for p in call_parts] == [
+        "account1",
+        "account2",
+    ]
 
     response_parts = payload["contents"][1]["parts"]
     assert [p["functionResponse"]["name"] for p in response_parts] == [
@@ -243,8 +382,12 @@ def test_dataiku_messages_to_gemini_preserves_repeated_function_call_ids():
         "lookup",
     ]
     assert [p["functionResponse"]["response"]["callId"] for p in response_parts] == [
-        "same_name_2",
         "same_name_1",
+        "same_name_2",
+    ]
+    assert [p["functionResponse"]["response"]["output"] for p in response_parts] == [
+        "account1 result",
+        "account2 result",
     ]
 
 
@@ -269,8 +412,8 @@ def test_dataiku_messages_to_gemini_handles_multiple_tool_rounds():
                     },
                 ],
             },
-            {"role": "tool", "toolOutputs": [{"callId": "round1_a", "output": "a"}]},
             {"role": "tool", "toolOutputs": [{"callId": "round1_b", "output": "b"}]},
+            {"role": "tool", "toolOutputs": [{"callId": "round1_a", "output": "a"}]},
             {"role": "assistant", "content": "Need one more"},
             {
                 "role": "assistant",
@@ -295,6 +438,14 @@ def test_dataiku_messages_to_gemini_handles_multiple_tool_rounds():
         "user",
     ]
     assert len(payload["contents"][1]["parts"]) == 2
+    assert [
+        part["functionResponse"]["response"]["callId"]
+        for part in payload["contents"][1]["parts"]
+    ] == ["round1_a", "round1_b"]
+    assert [
+        part["functionResponse"]["response"]["output"]
+        for part in payload["contents"][1]["parts"]
+    ] == ["a", "b"]
     assert len(payload["contents"][4]["parts"]) == 1
 
 

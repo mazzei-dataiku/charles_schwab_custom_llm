@@ -113,7 +113,15 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                 raise TypeError(_describe_missing_tool_results(pending_tool_turn))
             pending_tool_turn = None
             return
-        contents.append({"role": "user", "parts": pending_tool_turn["parts"]})
+        contents.append(
+            {
+                "role": "user",
+                "parts": [
+                    pending_tool_turn["parts_by_call_id"][call_id]
+                    for call_id in pending_tool_turn["call_ids"]
+                ],
+            }
+        )
         pending_tool_turn = None
 
     def _parse_tool_calls(message_obj: dict, path: str):
@@ -210,14 +218,12 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                 )
 
             pending_tool_turn["seen_call_ids"].add(call_id)
-            pending_tool_turn["parts"].append(
-                {
-                    "functionResponse": {
-                        "name": fn_name,
-                        "response": {"output": output, "callId": call_id},
-                    }
+            pending_tool_turn["parts_by_call_id"][call_id] = {
+                "functionResponse": {
+                    "name": fn_name,
+                    "response": {"output": output, "callId": call_id},
                 }
-            )
+            }
 
         if len(pending_tool_turn["seen_call_ids"]) == len(pending_tool_turn["call_ids"]):
             _flush_pending_tool_turn()
@@ -262,7 +268,7 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                         call["call_id"]: call["name"] for call in pending_calls
                     },
                     "seen_call_ids": set(),
-                    "parts": [],
+                    "parts_by_call_id": {},
                     "tool_messages_seen": False,
                 }
             continue
