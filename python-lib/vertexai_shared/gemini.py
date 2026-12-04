@@ -91,18 +91,41 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
     system_chunks = []
     contents = []
 
-    # Track assistant tool calls for later tool output resolution.
-    # Dataiku represents tool calls as OpenAI-like objects in assistant messages.
-    call_id_to_function_name = {}
+    pending_tool_turn = None
+
+    def _describe_missing_tool_results(pending):
+        missing_call_ids = [
+            call_id
+            for call_id in pending["call_ids"]
+            if call_id not in pending["seen_call_ids"]
+        ]
+        return (
+            f"Missing tool result(s) for assistant tool call turn at "
+            f"{pending['path']}: callIds={missing_call_ids}"
+        )
+
+    def _flush_pending_tool_turn(*, require_complete: bool = True):
+        nonlocal pending_tool_turn
+        if pending_tool_turn is None:
+            return
+        if len(pending_tool_turn["seen_call_ids"]) != len(pending_tool_turn["call_ids"]):
+            if require_complete or pending_tool_turn["tool_messages_seen"]:
+                raise TypeError(_describe_missing_tool_results(pending_tool_turn))
+            pending_tool_turn = None
+            return
+        contents.append({"role": "user", "parts": pending_tool_turn["parts"]})
+        pending_tool_turn = None
 
     def _parse_tool_calls(message_obj: dict, path: str):
         tool_calls = message_obj.get("toolCalls")
         if tool_calls is None:
-            return []
+            return [], []
         if not isinstance(tool_calls, list):
             raise TypeError(f"Invalid {path}.toolCalls: must be a list")
 
         parts = []
+        pending_calls = []
+        call_ids = set()
         for i, tool_call in enumerate(tool_calls):
             if not isinstance(tool_call, dict):
                 raise TypeError(f"Invalid {path}.toolCalls[{i}]: must be an object")
@@ -118,6 +141,11 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                 raise TypeError(f"Invalid {path}.toolCalls[{i}].id")
             if not name or not isinstance(name, str):
                 raise TypeError(f"Invalid {path}.toolCalls[{i}].function.name")
+            if call_id in call_ids:
+                raise TypeError(
+                    f"Duplicate assistant tool call id at {path}.toolCalls[{i}]: '{call_id}'"
+                )
+            call_ids.add(call_id)
             if arguments is None:
                 arguments = "{}"
             if not isinstance(arguments, str):
@@ -131,8 +159,6 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                     f"Invalid JSON in {path}.toolCalls[{i}].function.arguments"
                 ) from exc
 
-            call_id_to_function_name[call_id] = name
-
             function_call_part = {"functionCall": {"name": name, "args": args_obj}}
 
             # Compatibility mode for Gemini thought-signature replay.
@@ -142,11 +168,64 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                 function_call_part["thoughtSignature"] = _THOUGHT_SIGNATURE_COMPAT_SENTINEL
 
             parts.append(function_call_part)
+            pending_calls.append({"call_id": call_id, "name": name})
 
-        return parts
-    for message in messages:
+        return parts, pending_calls
+
+    def _append_tool_outputs(message_obj: dict, path: str):
+        nonlocal pending_tool_turn
+        if pending_tool_turn is None:
+            raise TypeError(
+                f"Unmatched tool output at {path}: missing preceding assistant tool call"
+            )
+
+        pending_tool_turn["tool_messages_seen"] = True
+        tool_outputs = message_obj.get("toolOutputs") or []
+        if not isinstance(tool_outputs, list):
+            raise TypeError(f"Invalid {path}.toolOutputs: must be a list")
+
+        for i, tool_output in enumerate(tool_outputs):
+            output_path = f"{path}.toolOutputs[{i}]"
+            if not isinstance(tool_output, dict):
+                raise TypeError(f"Invalid {output_path}: each entry must be an object")
+            call_id = tool_output.get("callId")
+            output = tool_output.get("output")
+            if not call_id or not isinstance(call_id, str):
+                raise TypeError(f"Invalid {output_path}.callId")
+            if output is None:
+                output = ""
+            if not isinstance(output, str):
+                raise TypeError(f"Invalid {output_path}.output: must be a string")
+
+            fn_name = pending_tool_turn["call_id_to_function_name"].get(call_id)
+            if not fn_name:
+                raise TypeError(
+                    f"Unmatched tool output callId '{call_id}' at {output_path}: "
+                    f"not part of assistant tool call turn at {pending_tool_turn['path']}"
+                )
+            if call_id in pending_tool_turn["seen_call_ids"]:
+                raise TypeError(
+                    f"Duplicate tool output callId '{call_id}' at {output_path}: "
+                    f"already provided for assistant tool call turn at {pending_tool_turn['path']}"
+                )
+
+            pending_tool_turn["seen_call_ids"].add(call_id)
+            pending_tool_turn["parts"].append(
+                {
+                    "functionResponse": {
+                        "name": fn_name,
+                        "response": {"output": output, "callId": call_id},
+                    }
+                }
+            )
+
+        if len(pending_tool_turn["seen_call_ids"]) == len(pending_tool_turn["call_ids"]):
+            _flush_pending_tool_turn()
+
+    for message_index, message in enumerate(messages):
         if not isinstance(message, dict):
-            raise TypeError("Invalid message: must be an object")
+            raise TypeError(f"Invalid messages[{message_index}]: must be an object")
+        message_path = f"messages[{message_index}]"
         role = (message.get("role") or "").strip()
 
         if role in {"system", "user", "assistant"}:
@@ -157,63 +236,44 @@ def dataiku_messages_to_gemini(*, messages, thought_signature_compat_mode: bool 
                 raise TypeError("Only text message content is supported")
 
         if role == "system":
+            _flush_pending_tool_turn()
             if content.strip():
                 system_chunks.append(content)
             continue
 
         if role == "user":
+            _flush_pending_tool_turn()
             contents.append({"role": "user", "parts": [{"text": content}]})
             continue
 
         if role == "assistant":
-            tool_call_parts = _parse_tool_calls(message, "messages")
+            _flush_pending_tool_turn()
+            tool_call_parts, pending_calls = _parse_tool_calls(message, message_path)
             parts = []
             if content.strip():
                 parts.append({"text": content})
             parts.extend(tool_call_parts)
             contents.append({"role": "model", "parts": parts or [{"text": ""}]})
+            if pending_calls:
+                pending_tool_turn = {
+                    "path": message_path,
+                    "call_ids": [call["call_id"] for call in pending_calls],
+                    "call_id_to_function_name": {
+                        call["call_id"]: call["name"] for call in pending_calls
+                    },
+                    "seen_call_ids": set(),
+                    "parts": [],
+                    "tool_messages_seen": False,
+                }
             continue
 
         if role == "tool":
-            tool_outputs = message.get("toolOutputs") or []
-            if not isinstance(tool_outputs, list):
-                raise TypeError("Invalid toolOutputs: must be a list")
-
-            parts = []
-            for i, tool_output in enumerate(tool_outputs):
-                if not isinstance(tool_output, dict):
-                    raise TypeError(
-                        f"Invalid toolOutputs[{i}]: each entry must be an object"
-                    )
-                call_id = tool_output.get("callId")
-                output = tool_output.get("output")
-                if not call_id or not isinstance(call_id, str):
-                    raise TypeError("Invalid toolOutputs: missing callId")
-                if output is None:
-                    output = ""
-                if not isinstance(output, str):
-                    raise TypeError("Invalid toolOutputs: output must be a string")
-
-                fn_name = call_id_to_function_name.get(call_id)
-                if not fn_name:
-                    raise TypeError(
-                        f"Unmatched tool output callId '{call_id}': missing preceding assistant tool call"
-                    )
-
-                parts.append(
-                    {
-                        "functionResponse": {
-                            "name": fn_name,
-                            "response": {"output": output, "callId": call_id},
-                        }
-                    }
-                )
-
-            # Tool responses must come from the "user" role.
-            contents.append({"role": "user", "parts": parts})
+            _append_tool_outputs(message, message_path)
             continue
 
         raise TypeError(f"Unsupported message role: {role}")
+
+    _flush_pending_tool_turn(require_complete=False)
 
     payload = {"contents": contents}
     if system_chunks:

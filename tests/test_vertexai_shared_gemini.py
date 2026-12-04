@@ -166,6 +166,138 @@ def test_dataiku_messages_to_gemini_tool_calls_and_outputs_multiple_and_repeated
     assert [p["functionResponse"]["name"] for p in user_parts] == ["t", "t", "u"]
 
 
+def test_dataiku_messages_to_gemini_groups_separate_tool_result_messages():
+    from vertexai_shared import gemini
+
+    payload = gemini.dataiku_messages_to_gemini(
+        messages=[
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {"name": "first", "arguments": "{}"},
+                    },
+                    {
+                        "id": "c2",
+                        "type": "function",
+                        "function": {"name": "second", "arguments": "{}"},
+                    },
+                ],
+            },
+            {"role": "tool", "toolOutputs": [{"callId": "c1", "output": "one"}]},
+            {"role": "tool", "toolOutputs": [{"callId": "c2", "output": "two"}]},
+        ]
+    )
+
+    assert len(payload["contents"]) == 2
+    assert payload["contents"][1]["role"] == "user"
+    response_parts = payload["contents"][1]["parts"]
+    assert [p["functionResponse"]["name"] for p in response_parts] == [
+        "first",
+        "second",
+    ]
+    assert [p["functionResponse"]["response"]["callId"] for p in response_parts] == [
+        "c1",
+        "c2",
+    ]
+
+
+def test_dataiku_messages_to_gemini_preserves_repeated_function_call_ids():
+    from vertexai_shared import gemini
+
+    payload = gemini.dataiku_messages_to_gemini(
+        messages=[
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "same_name_1",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{}"},
+                    },
+                    {
+                        "id": "same_name_2",
+                        "type": "function",
+                        "function": {"name": "lookup", "arguments": "{}"},
+                    },
+                ],
+            },
+            {
+                "role": "tool",
+                "toolOutputs": [{"callId": "same_name_2", "output": "two"}],
+            },
+            {
+                "role": "tool",
+                "toolOutputs": [{"callId": "same_name_1", "output": "one"}],
+            },
+        ]
+    )
+
+    response_parts = payload["contents"][1]["parts"]
+    assert [p["functionResponse"]["name"] for p in response_parts] == [
+        "lookup",
+        "lookup",
+    ]
+    assert [p["functionResponse"]["response"]["callId"] for p in response_parts] == [
+        "same_name_2",
+        "same_name_1",
+    ]
+
+
+def test_dataiku_messages_to_gemini_handles_multiple_tool_rounds():
+    from vertexai_shared import gemini
+
+    payload = gemini.dataiku_messages_to_gemini(
+        messages=[
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "round1_a",
+                        "type": "function",
+                        "function": {"name": "a", "arguments": "{}"},
+                    },
+                    {
+                        "id": "round1_b",
+                        "type": "function",
+                        "function": {"name": "b", "arguments": "{}"},
+                    },
+                ],
+            },
+            {"role": "tool", "toolOutputs": [{"callId": "round1_a", "output": "a"}]},
+            {"role": "tool", "toolOutputs": [{"callId": "round1_b", "output": "b"}]},
+            {"role": "assistant", "content": "Need one more"},
+            {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                    {
+                        "id": "round2_c",
+                        "type": "function",
+                        "function": {"name": "c", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "toolOutputs": [{"callId": "round2_c", "output": "c"}]},
+        ]
+    )
+
+    assert [content["role"] for content in payload["contents"]] == [
+        "model",
+        "user",
+        "model",
+        "model",
+        "user",
+    ]
+    assert len(payload["contents"][1]["parts"]) == 2
+    assert len(payload["contents"][4]["parts"]) == 1
+
+
 def test_dataiku_messages_to_gemini_tool_outputs_requires_matching_call_id():
     from vertexai_shared import gemini
 
@@ -190,6 +322,73 @@ def test_dataiku_messages_to_gemini_tool_outputs_requires_matching_call_id():
             ]
         )
     assert "Unmatched tool output callId" in str(exc.value)
+
+
+def test_dataiku_messages_to_gemini_rejects_missing_tool_result_before_next_turn():
+    from vertexai_shared import gemini
+
+    with pytest.raises(TypeError) as exc:
+        gemini.dataiku_messages_to_gemini(
+            messages=[
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "toolCalls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {"name": "t", "arguments": "{}"},
+                        },
+                        {
+                            "id": "c2",
+                            "type": "function",
+                            "function": {"name": "u", "arguments": "{}"},
+                        },
+                    ],
+                },
+                {"role": "tool", "toolOutputs": [{"callId": "c1", "output": "ok"}]},
+                {"role": "user", "content": "continue"},
+            ]
+        )
+    assert "Missing tool result" in str(exc.value)
+    assert "c2" in str(exc.value)
+    assert "ok" not in str(exc.value)
+
+
+def test_dataiku_messages_to_gemini_rejects_duplicate_tool_result():
+    from vertexai_shared import gemini
+
+    with pytest.raises(TypeError) as exc:
+        gemini.dataiku_messages_to_gemini(
+            messages=[
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "toolCalls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {"name": "t", "arguments": "{}"},
+                        },
+                        {
+                            "id": "c2",
+                            "type": "function",
+                            "function": {"name": "u", "arguments": "{}"},
+                        },
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "toolOutputs": [
+                        {"callId": "c1", "output": "first"},
+                        {"callId": "c1", "output": "second"},
+                    ],
+                },
+            ]
+        )
+    assert "Duplicate tool output callId 'c1'" in str(exc.value)
+    assert "first" not in str(exc.value)
+    assert "second" not in str(exc.value)
 
 
 def test_dataiku_tools_to_gemini_declarations():
