@@ -5,8 +5,8 @@
 **Version:** 1.2.0  
 **Status:** Active Development  
 **Platform:** Dataiku DSS / LLM Mesh  
-**Integration:** Google Cloud Vertex AI
-**DSS Version:** V14
+**Integration:** Google Cloud Vertex AI  
+**DSS Version:** V14  
 
 > **Author Notes**
 >
