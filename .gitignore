@@ -10,4 +10,5 @@
 .DS_Store
 .idea
 AGENTS.md
-.pytest_cache
+.pytest_cache/
+.codex/

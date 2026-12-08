@@ -100,7 +100,11 @@ def _stub_dataiku_basellm(monkeypatch):
     class BaseLLM:  # minimal stub for import
         pass
 
+    class BaseEmbeddingModel:  # minimal stub for import
+        pass
+
     dataiku_llm_python.BaseLLM = BaseLLM
+    dataiku_llm_python.BaseEmbeddingModel = BaseEmbeddingModel
 
     monkeypatch.setitem(sys.modules, "dataiku", dataiku)
     monkeypatch.setitem(sys.modules, "dataiku.llm", dataiku_llm)
