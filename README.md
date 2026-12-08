@@ -2,10 +2,11 @@
 
 **Author:** Stephen Mazzei  
 **Organization:** Dataiku  
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Status:** Active Development  
 **Platform:** Dataiku DSS / LLM Mesh  
-**Integration:** Google Cloud Vertex AI
+**Integration:** Google Cloud Vertex AI  
+**DSS Version:** V15  
 
 > **Author Notes**
 >
