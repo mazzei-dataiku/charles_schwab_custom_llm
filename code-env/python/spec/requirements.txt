@@ -1,3 +1,6 @@
-google-cloud-aiplatform
-google-auth
-pytest
+google-cloud-aiplatform; python_version >= "3.11"
+google-auth; python_version >= "3.11"
+anyio>=4.14.2; python_version >= "3.11"
+requests>=2.33.0; python_version >= "3.11"
+urllib3>=2.8.0; python_version >= "3.11"
+pytest>=9.0.3; python_version >= "3.11"

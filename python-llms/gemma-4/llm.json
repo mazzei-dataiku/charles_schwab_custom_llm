@@ -71,6 +71,46 @@
       "description": "Nucleus sampling probability mass (0-1).",
       "defaultValue": 0.95,
       "mandatory": false
+    },
+    {
+      "name": "embedding_endpoint_type",
+      "label": "Embedding endpoint type",
+      "type": "SELECT",
+      "description": "Optional routing type for a deployed Gemma embedding endpoint. This is separate from the chat endpoint.",
+      "mandatory": false,
+      "defaultValue": "PRIVATE_PSC",
+      "selectChoices": [
+        {
+          "value": "PRIVATE_PSC",
+          "label": "Private Service Connect (PSC)"
+        },
+        {
+          "value": "DEDICATED",
+          "label": "Dedicated Vertex AI Endpoint"
+        }
+      ]
+    },
+    {
+      "name": "embedding_endpoint_id",
+      "label": "Embedding Vertex Endpoint ID",
+      "type": "STRING",
+      "description": "Vertex AI endpoint identifier for a deployed embedding model. Required only when this connection is used for embeddings.",
+      "mandatory": false
+    },
+    {
+      "name": "embedding_dimensions",
+      "label": "Embedding dimensions",
+      "type": "INT",
+      "description": "Optional expected embedding vector length. Responses with a different length are rejected.",
+      "mandatory": false
+    },
+    {
+      "name": "embedding_timeout_seconds",
+      "label": "Embedding timeout seconds",
+      "type": "DOUBLE",
+      "description": "Bounded timeout for embedding requests.",
+      "mandatory": false,
+      "defaultValue": 60
     }
   ]
 }
