@@ -134,6 +134,10 @@ class MyEmbeddingModel(BaseEmbeddingModel):
             if required_setting not in plugin_config or not plugin_config[required_setting]:
                 raise TypeError(f"Missing plugin setting: {required_setting}")
 
+        embedding_location = vertex_embeddings.validate_embedding_location(
+            plugin_config["location"], setting_name="plugin location"
+        )
+
         config = dict(config or {})
 
         if not config.get("embedding_endpoint_id"):
@@ -154,6 +158,7 @@ class MyEmbeddingModel(BaseEmbeddingModel):
         credentials = vertex_auth.build_credentials(plugin_config)
 
         self._plugin_config = dict(plugin_config)
+        self._plugin_config["location"] = embedding_location
         self._config = config
         self._config["embedding_endpoint_type"] = endpoint_type
         self._config["embedding_dimensions"] = dimensions

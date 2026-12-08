@@ -188,7 +188,7 @@ The Gemini backend uses the Google-managed Vertex text embedding contract verifi
 ### Gemini Flash Embedding Configuration
 
 - `embedding_model_id`: Google-managed embedding publisher model ID, default `text-embedding-005`.
-- `embedding_location`: Vertex location for embedding inference; defaults to the plugin-level location.
+- `embedding_location`: Regional Vertex AI location for embedding inference; defaults to the plugin-level location. `global` is not supported for this embedding backend.
 - `embedding_dimensions`: Optional requested output dimensionality.
 - `embedding_timeout_seconds`: Request timeout, default `60`.
 - `embedding_query_task_type`: Query task type, default `RETRIEVAL_QUERY`.

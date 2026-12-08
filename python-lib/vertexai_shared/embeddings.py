@@ -1,4 +1,5 @@
 import math
+import re
 import socket
 
 from google.api_core import exceptions as google_exceptions
@@ -21,6 +22,7 @@ GEMINI_TASK_TYPES = {
     "CODE_RETRIEVAL_QUERY",
 }
 _DOCUMENT_PURPOSES = {"document", "documents", "retrieval_document"}
+_LOCATION_RE = re.compile(r"^[a-z]+(?:-[a-z]+)+[0-9]$")
 
 
 def get_text(query) -> str:
@@ -44,9 +46,30 @@ def is_document_request(query, settings) -> bool:
 def validate_timeout(value) -> float:
     if value is None:
         return float(DEFAULT_TIMEOUT_SECONDS)
-    if not isinstance(value, (int, float)) or value <= 0:
-        raise TypeError("Invalid embedding setting: embedding_timeout_seconds must be positive")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(
+            "Invalid embedding setting: embedding_timeout_seconds must be a finite positive number"
+        )
+    if not math.isfinite(value) or value <= 0:
+        raise TypeError(
+            "Invalid embedding setting: embedding_timeout_seconds must be a finite positive number"
+        )
     return float(value)
+
+
+def validate_embedding_location(value, *, setting_name="embedding_location") -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(f"Invalid embedding setting: {setting_name} must be a non-empty regional Vertex AI location")
+    location = value.strip()
+    if location.lower() == "global":
+        raise TypeError(
+            f"Invalid embedding setting: {setting_name}=global is not supported for this Vertex embedding backend; configure a regional Vertex AI location such as us-central1"
+        )
+    if not _LOCATION_RE.match(location):
+        raise TypeError(
+            f"Invalid embedding setting: {setting_name} must be a regional Vertex AI location such as us-central1"
+        )
+    return location
 
 
 def validate_dimensions(value, *, required: bool = False):
@@ -64,7 +87,7 @@ def validate_vector(vector, *, expected_dimensions=None):
         raise ValueError("Embedding response did not contain a non-empty vector")
     out = []
     for index, value in enumerate(vector):
-        if not isinstance(value, (int, float)) or not math.isfinite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"Embedding response vector value at index {index} is not a finite number")
         out.append(float(value))
     if expected_dimensions is not None and len(out) != expected_dimensions:

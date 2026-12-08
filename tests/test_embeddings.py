@@ -1,4 +1,5 @@
 import importlib.util
+import math
 import socket
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -114,6 +115,52 @@ def test_gemini_embedding_query_task_default(monkeypatch):
     assert out == {"embedding": [1.0]}
 
 
+def test_gemini_embedding_explicit_global_location_rejected_before_auth(monkeypatch):
+    module = _load_module("gemini_flash_embedding_global", "python-llms/gemini-flash/llm.py")
+    build_credentials = MagicMock()
+    monkeypatch.setattr(module.vertex_auth, "build_credentials", build_credentials)
+
+    model = module.MyEmbeddingModel()
+    with pytest.raises(TypeError, match="embedding_location=global is not supported"):
+        model.set_config(
+            {"embedding_location": "global"},
+            {"project_id": "p", "location": "us-central1"},
+        )
+
+    build_credentials.assert_not_called()
+
+
+def test_gemini_embedding_inherited_global_location_rejected_before_auth(monkeypatch):
+    module = _load_module("gemini_flash_embedding_inherited_global", "python-llms/gemini-flash/llm.py")
+    build_credentials = MagicMock()
+    monkeypatch.setattr(module.vertex_auth, "build_credentials", build_credentials)
+
+    model = module.MyEmbeddingModel()
+    with pytest.raises(TypeError, match="embedding_location=global is not supported"):
+        model.set_config({}, {"project_id": "p", "location": "global"})
+
+    build_credentials.assert_not_called()
+
+
+def test_gemini_embedding_regional_location_from_plugin_is_valid(monkeypatch):
+    module = _load_module("gemini_flash_embedding_regional", "python-llms/gemini-flash/llm.py")
+
+    class Credentials:
+        token = "tok"
+        valid = True
+
+    monkeypatch.setattr(module.vertex_auth, "build_credentials", lambda plugin_config: Credentials())
+    monkeypatch.setattr(
+        module.vertex_gemini,
+        "invoke_json",
+        lambda **kwargs: {"predictions": [{"embeddings": {"values": [1]}}]},
+    )
+
+    model = module.MyEmbeddingModel()
+    model.set_config({}, {"project_id": "p", "location": "europe-west4"})
+    assert model.process({"text": "hello"}, {}, {}) == {"embedding": [1.0]}
+
+
 def test_gemini_embedding_malformed_vector_rejected(monkeypatch):
     module = _load_module("gemini_flash_embedding_bad", "python-llms/gemini-flash/llm.py")
 
@@ -160,14 +207,14 @@ def test_gemma_embedding_routing_and_document_payload(monkeypatch, name, relpath
             "endpoint_id": "chat-eid",
             "embedding_dimensions": 2,
         },
-        {"project_id": "p", "location": "l", "psc_address": "10.0.0.1"},
+        {"project_id": "p", "location": "us-central1", "psc_address": "10.0.0.1"},
     )
 
     out = model.process({"text": "doc", "purpose": "document"}, {}, {})
 
     assert out == {"embedding": [0.5, 0.25]}
     module.vertex_client.init_aiplatform.assert_called_once_with(
-        project_id="p", location="l", credentials="creds"
+        project_id="p", location="us-central1", credentials="creds"
     )
     module.vertex_client.build_endpoint.assert_called_once_with(
         endpoint_id="embed-eid", endpoint_type="PRIVATE_PSC"
@@ -196,7 +243,7 @@ def test_gemma_embedding_dedicated_routing(monkeypatch):
     model = module.MyEmbeddingModel()
     model.set_config(
         {"embedding_endpoint_id": "embed-eid", "embedding_endpoint_type": "DEDICATED"},
-        {"project_id": "p", "location": "l"},
+        {"project_id": "p", "location": "us-central1"},
     )
     model.process({"text": "q"}, {}, {})
 
@@ -212,6 +259,73 @@ def test_gemma_embedding_dedicated_routing(monkeypatch):
 def test_embedding_dimension_mismatch_rejected():
     with pytest.raises(ValueError, match="expected 3"):
         embeddings.validate_vector([1.0, 2.0], expected_dimensions=3)
+
+
+@pytest.mark.parametrize("value,expected", [(None, 60.0), (1, 1.0), (1.5, 1.5)])
+def test_validate_timeout_defaults_and_valid_values(value, expected):
+    assert embeddings.validate_timeout(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [True, False, math.nan, math.inf, -math.inf, 0, -1, "1", [], {}],
+)
+def test_validate_timeout_rejects_invalid_values(value):
+    with pytest.raises(TypeError, match="finite positive number"):
+        embeddings.validate_timeout(value)
+
+
+@pytest.mark.parametrize("location", ["us-central1", "europe-west4", "asia-northeast1"])
+def test_validate_embedding_location_accepts_regional_locations(location):
+    assert embeddings.validate_embedding_location(location) == location
+
+
+@pytest.mark.parametrize("location", ["global", "", None, "us", "central1", "us_central1"])
+def test_validate_embedding_location_rejects_unsupported_locations(location):
+    with pytest.raises(TypeError, match="regional Vertex AI location|global is not supported"):
+        embeddings.validate_embedding_location(location)
+
+
+def test_validate_vector_accepts_ints_and_floats_as_floats():
+    assert embeddings.validate_vector([1, 2.5]) == [1.0, 2.5]
+
+
+@pytest.mark.parametrize("vector", [[], [math.nan], [math.inf], [-math.inf]])
+def test_validate_vector_rejects_empty_and_nonfinite_values(vector):
+    with pytest.raises(ValueError):
+        embeddings.validate_vector(vector)
+
+
+def test_validate_vector_rejects_boolean_coordinates():
+    with pytest.raises(ValueError, match="finite number"):
+        embeddings.validate_vector([True])
+
+
+def test_gemini_embedding_parser_rejects_boolean_coordinates():
+    with pytest.raises(ValueError, match="finite number"):
+        embeddings._parse_gemini_embedding(
+            {"predictions": [{"embeddings": {"values": [False]}}]}
+        )
+
+
+def test_gemma_embedding_parser_rejects_boolean_coordinates():
+    with pytest.raises(ValueError, match="finite number"):
+        embeddings.parse_gemma_embedding_prediction([{"embedding": [True]}])
+
+
+def test_gemma_embedding_global_location_rejected_before_auth(monkeypatch):
+    module = _load_module("gemma_4_embedding_global", "python-llms/gemma-4/llm.py")
+    build_credentials = MagicMock()
+    monkeypatch.setattr(module.vertex_auth, "build_credentials", build_credentials)
+
+    model = module.MyEmbeddingModel()
+    with pytest.raises(TypeError, match="plugin location=global is not supported"):
+        model.set_config(
+            {"embedding_endpoint_id": "embed-eid"},
+            {"project_id": "p", "location": "global", "psc_address": "10.0.0.1"},
+        )
+
+    build_credentials.assert_not_called()
 
 
 def test_gemma_embedding_provider_failure_and_timeout(monkeypatch):

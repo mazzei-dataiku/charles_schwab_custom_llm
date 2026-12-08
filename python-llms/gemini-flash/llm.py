@@ -215,9 +215,9 @@ class MyEmbeddingModel(BaseEmbeddingModel):
             value = config.get(key, default_value)
             return default_value if value is None else value
 
-        location = _get_with_default("embedding_location", plugin_config["location"])
-        if not isinstance(location, str) or not location.strip():
-            raise TypeError("Invalid embedding setting: embedding_location must be a non-empty string")
+        location = vertex_embeddings.validate_embedding_location(
+            _get_with_default("embedding_location", plugin_config["location"])
+        )
 
         model_id = _get_with_default(
             "embedding_model_id",
@@ -242,7 +242,7 @@ class MyEmbeddingModel(BaseEmbeddingModel):
                 )
 
         self._plugin_config = dict(plugin_config)
-        self._plugin_config["location"] = location.strip()
+        self._plugin_config["location"] = location
         self._config = config
         self._config["embedding_model_id"] = model_id.strip()
         self._config["embedding_dimensions"] = dimensions
