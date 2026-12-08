@@ -18,9 +18,21 @@ def _stub_google_modules(monkeypatch):
             return {"info": info, "scopes": scopes}
 
     google = type(sys)("google")
+    google_api_core = type(sys)("google.api_core")
+    google_api_core_exceptions = type(sys)("google.api_core.exceptions")
     google_oauth2 = type(sys)("google.oauth2")
     google_oauth2_service_account = type(sys)("google.oauth2.service_account")
     google_oauth2_service_account.Credentials = _ServiceAccountCredentials
+
+    class GoogleAPIError(Exception):
+        pass
+
+    class DeadlineExceeded(GoogleAPIError):
+        pass
+
+    google_api_core_exceptions.GoogleAPIError = GoogleAPIError
+    google_api_core_exceptions.DeadlineExceeded = DeadlineExceeded
+    google_api_core.exceptions = google_api_core_exceptions
 
     google_cloud = type(sys)("google.cloud")
     google_cloud_aiplatform = type(sys)("google.cloud.aiplatform")
@@ -33,6 +45,10 @@ def _stub_google_modules(monkeypatch):
     google_cloud_aiplatform.PrivateEndpoint = object
 
     monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.api_core", google_api_core)
+    monkeypatch.setitem(
+        sys.modules, "google.api_core.exceptions", google_api_core_exceptions
+    )
     # Stub google.auth and its request transport (used by vertexai_shared.gemini)
     google_auth = type(sys)("google.auth")
     google_auth_transport = type(sys)("google.auth.transport")
@@ -100,7 +116,11 @@ def _stub_dataiku_basellm(monkeypatch):
     class BaseLLM:  # minimal stub for import
         pass
 
+    class BaseEmbeddingModel:  # minimal stub for import
+        pass
+
     dataiku_llm_python.BaseLLM = BaseLLM
+    dataiku_llm_python.BaseEmbeddingModel = BaseEmbeddingModel
 
     monkeypatch.setitem(sys.modules, "dataiku", dataiku)
     monkeypatch.setitem(sys.modules, "dataiku.llm", dataiku_llm)

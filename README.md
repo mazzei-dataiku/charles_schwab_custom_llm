@@ -2,10 +2,11 @@
 
 **Author:** Stephen Mazzei  
 **Organization:** Dataiku  
-**Version:** 1.1.0  
+**Version:** 1.2.0  
 **Status:** Active Development  
 **Platform:** Dataiku DSS / LLM Mesh  
-**Integration:** Google Cloud Vertex AI
+**Integration:** Google Cloud Vertex AI  
+**DSS Version:** V14  
 
 > **Author Notes**
 >
@@ -167,6 +168,40 @@ Use the authentication method appropriate for the deployment environment and sec
 - Do not commit credentials, access tokens, or private keys.
 - Apply least-privilege IAM permissions.
 - Keep sensitive information out of application logs.
+
+## Embedding Support
+
+DSS 14.7 discovers embedding support through a `MyEmbeddingModel` class that inherits Dataiku's `BaseEmbeddingModel`. The Gemini Flash, Gemma 4, and Gemma legacy connectors include this class alongside the existing chat `MyLLM` class.
+
+Chat and embedding configuration are intentionally separate. A chat model ID or Gemma chat deployment is not assumed to support embeddings.
+
+### Supported Embedding Backends
+
+| Connector | Backend | Request contract |
+|---|---|---|
+| Gemini Flash | Google-managed Vertex text embedding publisher model | REST `projects/{project}/locations/{location}/publishers/google/models/{embedding_model_id}:predict` with `instances[].content`, `instances[].task_type`, `parameters.autoTruncate`, and optional `parameters.outputDimensionality` |
+| Gemma 4 | Deployed Vertex AI embedding endpoint | Vertex endpoint `predict` with `instances[].content` and `instances[].input_type` (`query` or `document`) |
+| Gemma legacy | Deployed Vertex AI embedding endpoint | Vertex endpoint `predict` with `instances[].content` and `instances[].input_type` (`query` or `document`) |
+
+The Gemini backend uses the Google-managed Vertex text embedding contract verified from the installed Vertex AI SDK. The Gemma backend preserves the existing dedicated endpoint and PSC routing, but requires a deployed embedding endpoint whose serving container accepts `content` plus `input_type` and returns an embedding vector in `embedding`, `embeddings.values`, or `values`. Validate this Gemma serving contract against the actual deployed model before production use.
+
+### Gemini Flash Embedding Configuration
+
+- `embedding_model_id`: Google-managed embedding publisher model ID, default `text-embedding-005`.
+- `embedding_location`: Regional Vertex AI location for embedding inference; defaults to the plugin-level location. `global` is not supported for this embedding backend.
+- `embedding_dimensions`: Optional requested output dimensionality.
+- `embedding_timeout_seconds`: Request timeout, default `60`.
+- `embedding_query_task_type`: Query task type, default `RETRIEVAL_QUERY`.
+- `embedding_document_task_type`: Document task type, default `RETRIEVAL_DOCUMENT`.
+
+### Gemma Embedding Configuration
+
+- `embedding_endpoint_id`: Vertex endpoint ID for a deployed embedding model; required when invoking embeddings.
+- `embedding_endpoint_type`: `PRIVATE_PSC` or `DEDICATED`, separate from the chat endpoint type.
+- `embedding_dimensions`: Optional expected vector length; mismatched responses are rejected.
+- `embedding_timeout_seconds`: Request timeout, default `60`.
+
+DSS 14.7 `EmbeddingQuery` exposes `text` and `inlineImage`; `EmbeddingSettings` exposes `context` and `textOverflowMode`. No first-class DSS 14.7 query/document flag was found in the available SDK source. The plugin defaults to query embedding and uses document embedding only when an explicit `purpose`, `inputType`, `input_type`, or `type` value of `document`, `documents`, or `retrieval_document` appears in the query or settings context.
 
 ## Supported Capabilities
 

@@ -589,6 +589,26 @@ def invoke_generate_content(*, url: str, bearer_token: str, payload: dict, timeo
     raise GeminiAPIError(f"Vertex generateContent failed ({status}): {text}")
 
 
+def invoke_json(*, url: str, bearer_token: str, payload: dict, timeout_s=60, timeout=None):
+    if timeout is not None:
+        timeout_s = timeout
+    headers = {
+        "Authorization": f"Bearer {bearer_token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "X-Goog-Api-Client": "schwab-llm-plugin/vertex-json",
+    }
+
+    requests = _requests_module()
+    resp = requests.post(url, headers=headers, json=payload, timeout=timeout_s)
+    if getattr(resp, "ok", False):
+        return resp.json()
+
+    text = getattr(resp, "text", "")
+    status = getattr(resp, "status_code", "unknown")
+    raise GeminiAPIError(f"Vertex request failed ({status}): {text}")
+
+
 def build_empty_response_diagnostics(response_json: dict):
     """Build safe diagnostics for unexpected/empty generateContent responses."""
 

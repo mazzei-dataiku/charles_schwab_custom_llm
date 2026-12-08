@@ -62,6 +62,52 @@
       "description": "When enabled, inserts the documented skip_thought_signature_validator sentinel when replaying tool calls across agent iterations.",
       "mandatory": false,
       "defaultValue": false
+    },
+    {
+      "name": "embedding_model_id",
+      "label": "Embedding model ID",
+      "type": "STRING",
+      "description": "Optional Google-managed Vertex text embedding publisher model ID used by embedding requests. This is separate from the chat model ID.",
+      "mandatory": false,
+      "defaultValue": "text-embedding-005"
+    },
+    {
+      "name": "embedding_location",
+      "label": "Embedding location",
+      "type": "STRING",
+      "description": "Regional Vertex AI location for embedding inference. Defaults to the plugin-level location. Global routing is not supported for this embedding backend.",
+      "mandatory": false
+    },
+    {
+      "name": "embedding_dimensions",
+      "label": "Embedding dimensions",
+      "type": "INT",
+      "description": "Optional requested embedding output dimensionality. Leave empty to use the model default.",
+      "mandatory": false
+    },
+    {
+      "name": "embedding_timeout_seconds",
+      "label": "Embedding timeout seconds",
+      "type": "DOUBLE",
+      "description": "Bounded timeout for embedding requests.",
+      "mandatory": false,
+      "defaultValue": 60
+    },
+    {
+      "name": "embedding_query_task_type",
+      "label": "Embedding query task type",
+      "type": "STRING",
+      "description": "Vertex embedding task type for query embeddings.",
+      "mandatory": false,
+      "defaultValue": "RETRIEVAL_QUERY"
+    },
+    {
+      "name": "embedding_document_task_type",
+      "label": "Embedding document task type",
+      "type": "STRING",
+      "description": "Vertex embedding task type for document embeddings. DSS 14.7 does not expose a first-class document/query flag; this is used only when an explicit context/purpose indicates document embedding.",
+      "mandatory": false,
+      "defaultValue": "RETRIEVAL_DOCUMENT"
     }
   ]
 }
