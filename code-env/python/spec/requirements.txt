@@ -1,6 +1,12 @@
-google-cloud-aiplatform; python_version >= "3.11"
+# Keep the legacy endpoint API: Google's SDK documentation recommends <2.0.0.
+# 1.165.1 is the inspected baseline, not the earliest possible version.
+# Endpoint extras supply requests-toolbelt for configured long dedicated timeouts.
+# Timed PSC prediction transport is documented in PSC_TIMEOUT.md.
+google-cloud-aiplatform[endpoint]>=1.165.1,<2.0.0; python_version >= "3.11"
 google-auth; python_version >= "3.11"
+# Directly imported by vertexai_shared.embeddings.
+google-api-core; python_version >= "3.11"
+# Security floors for transitive SDK/HTTP dependencies; see DEPENDENCIES.md.
 anyio>=4.14.2; python_version >= "3.11"
 requests>=2.33.0; python_version >= "3.11"
 urllib3>=2.8.0; python_version >= "3.11"
-pytest>=9.0.3; python_version >= "3.11"

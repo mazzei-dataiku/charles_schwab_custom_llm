@@ -1,13 +1,11 @@
 import math
 import re
-import socket
 
 from google.api_core import exceptions as google_exceptions
 from requests import exceptions as requests_exceptions
 
 from vertexai_shared import client as vertex_client
 from vertexai_shared import gemini as vertex_gemini
-
 
 DEFAULT_TIMEOUT_SECONDS = 60
 DEFAULT_GEMINI_EMBEDDING_MODEL_ID = "text-embedding-005"
@@ -202,9 +200,9 @@ def invoke_gemma_embedding(
             psc_address=psc_address,
             timeout=timeout_seconds,
         )
-    except (socket.timeout, TimeoutError, google_exceptions.DeadlineExceeded) as exc:
+    except (TimeoutError, requests_exceptions.Timeout, google_exceptions.DeadlineExceeded) as exc:
         raise TimeoutError("Vertex Gemma embedding request timed out") from exc
-    except google_exceptions.GoogleAPIError as exc:
+    except (google_exceptions.GoogleAPIError, requests_exceptions.RequestException) as exc:
         raise ConnectionError(f"Vertex Gemma embedding request failed: {exc}") from exc
     return parse_gemma_embedding_prediction(
         response.predictions,

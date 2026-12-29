@@ -356,15 +356,44 @@ Use Dataiku LLM Mesh traces to identify the failing stage.
 
 ## Development and Testing
 
-The repository includes tests for the Gemini integration and Dataiku LLM implementation.
+The Dataiku runtime dependency specification is
+`code-env/python/spec/requirements.txt`. Local development uses
+`requirements-dev.txt`, which includes that runtime specification and adds test,
+lint, type-checking, and coverage tools. Pytest is not a plugin runtime requirement.
 
-Example:
+Use an ignored `.venv/` with Python **3.13.1** for this development baseline:
 
 ```bash
-python -m pytest tests/
+python3.13 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip check
+.venv/bin/python scripts/check_environment.py
+.venv/bin/python -m ruff check .
+.venv/bin/python scripts/check_types.py
+.venv/bin/python -m pytest --cov --cov-report=term-missing --cov-report=json
 ```
 
-Run targeted tests before the full suite when working on a specific component.
+Tests use installed Google/Requests libraries, DSS base-class doubles, and mocked
+external I/O. No running Dataiku instance or Google credentials are needed.
+Unexpected socket connections and ADC discovery fail tests.
+
+**Customer-runtime parity: UNVERIFIED.** The existing Dataiku descriptor remains
+unchanged and accepts Python 3.11–3.14. The customer's plugin Python version and
+DSS-managed packages are unknown; other Python minors have not been run locally.
+
+The PSC timeout correction passes all **190 tests** and SDK import/API checks.
+Timed PSC embeddings use Google's documented authenticated REST `:predict` route
+because `PrivateEndpoint.predict` in SDK 1.165.1 has no timeout argument. The
+configured timeout applies to connection/read waits, not a strict end-to-end
+deadline or server-side cancellation. PSC calls without an explicit timeout and
+dedicated predictions retain their SDK paths.
+
+See [PSC_TIMEOUT.md](PSC_TIMEOUT.md) for the investigation, transport/TLS behavior,
+regressions and current validation results. [DEPENDENCIES.md](DEPENDENCIES.md)
+records the dependency architecture, resolved versions, initial baseline, and
+required Dataiku validation. Existing Ruff/mypy findings remain visible; no tests
+are skipped or marked as expected failures.
 
 Development conventions and Codex instructions are documented in:
 
@@ -382,7 +411,12 @@ Development conventions and Codex instructions are documented in:
 
 ## Version History
 
-### 1.1.0 — Current
+### 1.2.0 — Current metadata version
+
+- `plugin.json` was advanced from 1.1.0 to 1.2.0 in commit `55e7610` on December 8, 2026.
+- The pending baseline includes the local dependency/development setup and PSC embedding timeout correction described above. This does not assign a new release version or establish customer-runtime validation.
+
+### 1.1.0
 
 - Improved Dataiku Cobuild compatibility.
 - Added Gemini tool-choice handling.
@@ -408,7 +442,7 @@ Historical changes for versions before 1.0.2 have not yet been documented.
 
 **Maintainer:** Stephen Mazzei  
 **Organization:** Dataiku  
-**Current Version:** 1.1.0
+**Current Version:** 1.2.0
 
 This repository is under active development. Features and compatibility should be validated against the specific Dataiku DSS version, Vertex AI endpoint, and model configuration in use.
 

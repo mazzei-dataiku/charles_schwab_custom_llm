@@ -12,3 +12,15 @@
 AGENTS.md
 .pytest_cache/
 .codex/
+.venv/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+coverage.json
+coverage.xml
+# Local credentials and dependency-resolution reports
+.env
+.env.*
+.aws/
+service-account*.json
+dependency-reports/
