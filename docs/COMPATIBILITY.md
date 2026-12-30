@@ -1,5 +1,7 @@
 # Shared DSS 14 and DSS 15 implementation
 
+[Project README](../README.md) · [Development workflow](development.md)
+
 ## Scope and status
 
 The maintained development branch is `v15-patch`. This work starts at
@@ -18,6 +20,12 @@ at version 1.2.0; no release version is assigned by this work.
 Historical Cobuild results on DSS 14.7.3 describe an earlier revision. They do
 not validate this shared revision. Readiness here means ready for integration
 testing on both DSS versions, not approved for customer production deployment.
+
+An earlier reported Gemini ingestion/Knowledge Bank search on DSS 15.3 is
+preserved separately in [embedding validation history](embedding-validation-history.md).
+It likewise does not establish compatibility of the current shared revision.
+Source-observed provider issues still needing scoped follow-up are tracked in
+[known issues](known-issues.md).
 
 ## Shared behavior
 
@@ -68,6 +76,14 @@ Local validation on 2026-12-29:
 | Ruff, entire repository | FAIL, 14 existing findings; no added findings |
 | Mypy, shared code/scripts | FAIL, 9 existing errors in 3 files |
 | Mypy, each of the three provider entrypoints | PASS |
+
+Rechecked on **2026-12-30** before committing the documentation and ignore-rule
+cleanup: all 233 tests passed again with the same coverage; environment/SDK
+checks and `pip check` passed. Ruff retained the same 14 findings and mypy the
+same nine shared-code errors, with no new diagnostics. Runtime code, dependency
+specifications, test sources and checker configuration matched the already
+committed consolidation baseline `f453958` byte for byte. This rerun did not
+perform any live DSS or cloud validation.
 
 All original 190 baseline cases are retained. There are 43 additional cases:
 six additional provider cases from combining query/settings/nested-context
@@ -155,18 +171,15 @@ verified, keeping its tests explicit and the adjustment small.
 
 ## Reproduce validation
 
-With the existing Python 3.13.1 `.venv` and unchanged dependencies:
+Use the [development workflow](development.md#run-validation) for environment,
+dependency, SDK, lint, type and full-suite coverage checks. For the focused
+embedding checks recorded above, run from the repository root with the existing
+Python 3.13.1 `.venv`:
 
 ```bash
 .venv/bin/python -m pytest tests/test_embedding_purpose.py tests/test_embeddings.py -q --tb=short
-.venv/bin/python -m pytest --cov --cov-report=term-missing --cov-report=json -q --tb=short
-.venv/bin/python -m ruff check --output-format concise .
-.venv/bin/python scripts/check_types.py
-.venv/bin/python scripts/check_environment.py
-.venv/bin/python -m pip --no-cache-dir check
 ```
 
 Ruff and the shared-code mypy invocation currently exit nonzero as documented
-above. Coverage/cache outputs and `.venv` remain ignored. Changes are left
-unstaged for review; no commit, push, merge, cherry-pick or branch switch is part
-of this work.
+above. Coverage/cache outputs and `.venv` remain ignored. This report records
+the consolidation validation; it is not evidence of a deployment to DSS.

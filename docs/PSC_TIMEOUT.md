@@ -1,5 +1,7 @@
 # Gemma PSC embedding timeout correction
 
+[Project README](../README.md) · [Embedding configuration](embeddings.md)
+
 This is the historical 190-test PSC correction record. The correction is retained
 in the shared DSS 14/15 implementation; current results and live validation
 requirements are in [COMPATIBILITY.md](COMPATIBILITY.md).

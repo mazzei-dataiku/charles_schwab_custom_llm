@@ -1,5 +1,7 @@
 # Dependency management and local validation
 
+[Project README](../README.md) · [Development workflow](development.md)
+
 This document records the dependency architecture and historical baseline.
 See [COMPATIBILITY.md](COMPATIBILITY.md) for current shared DSS 14/15 validation;
 the runtime and development requirements remain unchanged.
@@ -7,8 +9,10 @@ the runtime and development requirements remain unchanged.
 **Initial architecture assessment.** The version snapshot below is unchanged.
 The subsequent [PSC timeout correction](PSC_TIMEOUT.md) supersedes the initial
 two failing tests and SDK contract failure recorded here: that baseline has
-**190 passing tests**, and real SDK imports/API checks pass. Current affected-file
-lint/type findings and remaining customer validation limits are in that report.
+**190 passing tests**, and real SDK imports/API checks pass. The initial
+155-passed/2-failed assessment and 190-test preparation results below are
+historical snapshots, not the current suite result. Current diagnostics and live validation requirements
+are maintained in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 Baseline reviewed on 2026-12-29, branch `v15-patch`, CPython **3.13.1**, macOS ARM64.
 **Customer-runtime parity: UNVERIFIED.** The customer's plugin code-environment
@@ -56,8 +60,10 @@ production; local tests supply only the two needed DSS base-class doubles.
 Pytest, pytest-mock, Ruff, mypy, and coverage tooling are development-only.
 
 The SDK lower bound is the release inspected and exercised locally, not a claim
-that older releases cannot work. This release has the known PSC timeout defect
-described below, so it is not a fully compatible production baseline.
+that older releases cannot work. At the initial assessment, the plugin incorrectly
+passed a timeout to this SDK's `PrivateEndpoint.predict`. That invocation was
+subsequently corrected as recorded in [PSC_TIMEOUT.md](PSC_TIMEOUT.md); the SDK's
+missing timeout parameter is not an outstanding dependency resolver conflict.
 
 The `<2.0.0` SDK bound follows Google's explicit recommendation in its
 [published package documentation](https://pypi.org/project/google-cloud-aiplatform/).
@@ -100,25 +106,11 @@ resolved separately to check development tools are not introduced into DSS.
 
 ## Reproduce the development setup
 
-Run from the repository root. On the reviewed machine `/usr/local/bin/python3.13`
-is the existing CPython 3.13.1 installation. On another machine select an installed
-3.13.1 interpreter; do not assume `python3` selects that version.
-
-```bash
-/usr/local/bin/python3.13 -c 'import sys; assert sys.version_info[:3] == (3, 13, 1), sys.version'
-/usr/local/bin/python3.13 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m pip check
-.venv/bin/python scripts/check_environment.py
-.venv/bin/python -m ruff check .
-.venv/bin/python scripts/check_types.py
-.venv/bin/python -m pytest --cov --cov-report=term-missing --cov-report=json --tb=short
-```
-
-Run the checks as separate commands: SDK contract, lint, types, and pytest currently
-have findings and return nonzero. Activation is optional; all commands explicitly
-use `.venv/bin/python`. No credentials or DSS connection are needed.
+The [development guide](development.md) maintains the environment creation and
+full validation commands, including the reviewed interpreter path. Run from the
+repository root. No credentials or DSS connection are needed. Ruff and mypy have
+existing findings and return nonzero; the later corrected SDK checks and pytest
+results are recorded in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 For a runtime-only resolver report, independent of packages already installed:
 
@@ -307,7 +299,7 @@ production type diagnostics are suppressed.
 
 At this initial assessment, static checks ran without production source changes
 and the complete test run was **155 passed / 2 failed**. The SDK contract
-regressions were left visible as failures. The subsequent correction and current
+regressions were left visible as failures. The subsequent correction and historical
 **190 passed / 0 failed** results are documented in [PSC_TIMEOUT.md](PSC_TIMEOUT.md).
 
 ## Baseline commit preparation: validation and finding disposition
@@ -320,7 +312,7 @@ Version evidence: commit `55e761005df543f3a92ab237d2b3cb59e2f17cdb` changed
 `plugin.json` from 1.1.0 to **1.2.0** on December 8, 2026. README history and
 maintenance now match that metadata. No new release version was assigned.
 
-| Check | Current result |
+| Check | Baseline preparation result |
 | --- | --- |
 | Full pytest suite with coverage | **190 passed**, no skips or expected failures |
 | Statement / branch coverage | **85.12% / 70.86%** |
@@ -344,8 +336,8 @@ maintenance now match that metadata. No new release version was assigned.
 
 No `ruff --fix`, new rule exclusions, or per-file suppressions were used. The
 earlier 16-finding count above is historical, before the PSC correction removed
-an import-order finding and the redundant production timeout alias. The current
-whole-repository count is 14. The new scripts/provider tests and modified test
+an import-order finding and the redundant production timeout alias. The
+whole-repository count at baseline preparation was 14. The new scripts/provider tests and modified test
 scaffold pass Ruff; the affected embedding module retains the `TRY004` finding.
 
 ### Mypy: retain all nine diagnostics
@@ -372,5 +364,6 @@ customer-release acceptance. Functional audit findings and **UNVERIFIED** live
 Dataiku/customer-runtime parity remain outstanding.
 
 `CODEX_HANDOFF.md` and local environments, caches, coverage, and credential files
-are excluded from the approved staging allowlist. The handoff remains untracked
-and was not edited; its exclusion does not rely on a Git ignore rule.
+were excluded from the baseline staging allowlist. At that time the handoff was
+untracked and unchanged, and exclusion did not rely on an ignore rule. It is now
+explicitly ignored and retained locally as a private historical archive.
