@@ -75,7 +75,7 @@
       "name": "embedding_location",
       "label": "Embedding location",
       "type": "STRING",
-      "description": "Optional Vertex AI location for the embedding publisher model. Defaults to the plugin-level location.",
+      "description": "Optional regional Vertex AI location for the embedding publisher model. Defaults to the plugin-level location; global is not supported for embeddings.",
       "mandatory": false
     },
     {
@@ -105,7 +105,7 @@
       "name": "embedding_document_task_type",
       "label": "Embedding document task type",
       "type": "STRING",
-      "description": "Vertex embedding task type for document embeddings.",
+      "description": "Vertex embedding task type for document hints in the query, settings, or settings.context. Requests without a document hint use the query task type.",
       "mandatory": false,
       "defaultValue": "RETRIEVAL_DOCUMENT"
     }

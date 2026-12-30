@@ -6,7 +6,7 @@
 **Status:** Active Development  
 **Platform:** Dataiku DSS / LLM Mesh  
 **Integration:** Google Cloud Vertex AI  
-**DSS Version:** V15  
+**Target DSS versions:** 14 and 15 (live validation pending)
 
 > **Author Notes**
 >
@@ -23,6 +23,11 @@
 ## Overview
 
 The **Dataiku Vertex AI LLM Plugin** provides a Python-based integration between Dataiku DSS and Google Cloud Vertex AI.
+
+One shared implementation is maintained on `v15-patch` for DSS 14 and DSS 15.
+It accepts the supported request shapes without DSS-version detection. Local
+regression tests do not establish compatibility with a running DSS instance;
+see [COMPATIBILITY.md](COMPATIBILITY.md) for validation status and prerequisites.
 
 It allows Dataiku to interact with supported Vertex AI-hosted language models through the Dataiku LLM Mesh interface.
 
@@ -124,7 +129,8 @@ Additional model implementations and configuration files may be present dependin
 - LLM Mesh enabled and configured
 - Appropriate permissions to install and configure plugins
 
-Cobuild integration has been successfully tested using **Dataiku DSS 14.7.3**.
+A previous revision was reported to work with Cobuild on **Dataiku DSS 14.7.3**.
+The current shared implementation still requires live validation on both DSS versions.
 
 ### Google Cloud
 
@@ -172,7 +178,10 @@ Use the authentication method appropriate for the deployment environment and sec
 
 ## Embedding Support
 
-DSS 15.3 discovers embedding support through a `MyEmbeddingModel` class that inherits Dataiku's `BaseEmbeddingModel`. The Gemini Flash, Gemma 4, and Gemma legacy connectors include this class alongside the existing chat `MyLLM` class.
+The Gemini Flash, Gemma 4, and Gemma legacy connectors expose a `MyEmbeddingModel`
+class inheriting Dataiku's `BaseEmbeddingModel`, alongside the chat `MyLLM` class.
+Discovery and invocation by the actual DSS 14 and DSS 15 runtimes remain unverified;
+local tests use DSS base-class doubles.
 
 Chat and embedding configuration are intentionally separate. A chat model ID or Gemma chat deployment is not assumed to support embeddings.
 
@@ -202,7 +211,14 @@ The Gemini backend uses the Google-managed Vertex text embedding contract verifi
 - `embedding_dimensions`: Optional expected vector length; mismatched responses are rejected.
 - `embedding_timeout_seconds`: Request timeout, default `60`.
 
-Embedding requests must provide a non-empty `text` value. Query embeddings use the query task/input type by default. Document embeddings are selected when the query or settings include a document purpose such as `purpose: "document"`.
+Embedding requests must provide a non-empty `text` value. Query embeddings use
+the query task/input type by default. Document hints are accepted in the query,
+settings, or `settings.context`, using `purpose`, `inputType`, `input_type`, or
+`type`. The values `document`, `documents`, and `retrieval_document` are matched
+without case sensitivity and with surrounding whitespace removed. Any recognized
+document hint selects document behavior, including when another source says
+`query`. Missing or malformed context is ignored. This preserves existing
+top-level behavior while restoring the nested context handling from `v14-patch`.
 
 ## Supported Capabilities
 
@@ -215,13 +231,13 @@ The following capabilities have been implemented or validated for the Gemini Fla
 | Gemini function declarations | Implemented |
 | Function-call response parsing | Implemented |
 | Tool-result handling | Implemented |
-| Multiple tool-calling rounds | Validated |
+| Multiple tool-calling rounds | Implemented; historical live validation reported |
 | Tool-choice configuration | Implemented |
 | Prompt token reporting | Implemented |
 | Completion token reporting | Implemented |
 | Finish-reason reporting | Implemented |
 | Streaming-compatible responses | Implemented |
-| Dataiku Cobuild | Validated on DSS 14.7.3 |
+| Dataiku Cobuild | Historical DSS 14.7.3 validation reported; current revision pending |
 | Structured output | Not yet validated |
 | True incremental token streaming | Not implemented |
 
@@ -229,7 +245,8 @@ Streaming-compatible responses currently use a completed model response and emit
 
 ## Dataiku Cobuild Integration
 
-The Gemini Flash implementation has been tested with Dataiku Cobuild on DSS 14.7.3.
+The following records a historical Gemini Flash Cobuild test on DSS 14.7.3.
+It is not validation of the current shared revision on either DSS version.
 
 ### Validated Scenario: Web Application Creation
 
@@ -255,7 +272,8 @@ Cobuild successfully:
 
 The execution trace confirmed successful tool execution and populated token usage metadata.
 
-This establishes compatibility for the tested workflow, but does not guarantee compatibility with every Cobuild operation or tool schema.
+This records the tested historical workflow; the current shared implementation
+must repeat this validation on both DSS 14 and DSS 15.
 
 ### Additional Testing
 
@@ -382,7 +400,9 @@ Unexpected socket connections and ADC discovery fail tests.
 unchanged and accepts Python 3.11–3.14. The customer's plugin Python version and
 DSS-managed packages are unknown; other Python minors have not been run locally.
 
-The PSC timeout correction passes all **190 tests** and SDK import/API checks.
+The starting baseline (`b7934d6`) passed **190 tests** and SDK import/API checks.
+Current shared-implementation results are recorded in
+[COMPATIBILITY.md](COMPATIBILITY.md).
 Timed PSC embeddings use Google's documented authenticated REST `:predict` route
 because `PrivateEndpoint.predict` in SDK 1.165.1 has no timeout argument. The
 configured timeout applies to connection/read waits, not a strict end-to-end
@@ -390,7 +410,7 @@ deadline or server-side cancellation. PSC calls without an explicit timeout and
 dedicated predictions retain their SDK paths.
 
 See [PSC_TIMEOUT.md](PSC_TIMEOUT.md) for the investigation, transport/TLS behavior,
-regressions and current validation results. [DEPENDENCIES.md](DEPENDENCIES.md)
+regressions and historical baseline results. [DEPENDENCIES.md](DEPENDENCIES.md)
 records the dependency architecture, resolved versions, initial baseline, and
 required Dataiku validation. Existing Ruff/mypy findings remain visible; no tests
 are skipped or marked as expected failures.
@@ -414,7 +434,7 @@ Development conventions and Codex instructions are documented in:
 ### 1.2.0 — Current metadata version
 
 - `plugin.json` was advanced from 1.1.0 to 1.2.0 in commit `55e7610` on December 8, 2026.
-- The pending baseline includes the local dependency/development setup and PSC embedding timeout correction described above. This does not assign a new release version or establish customer-runtime validation.
+- The baseline includes the local dependency/development setup and PSC embedding timeout correction described above. Shared DSS 14/15 compatibility work does not assign a new release version or establish customer-runtime validation.
 
 ### 1.1.0
 

@@ -31,7 +31,9 @@ def get_text(query) -> str:
 
 
 def is_document_request(query, settings) -> bool:
-    for source in (settings, query):
+    """Accept document hints at the top level or in settings.context."""
+    context = settings.get("context") if isinstance(settings, dict) else None
+    for source in (settings, context, query):
         if not isinstance(source, dict):
             continue
         for key in ("purpose", "inputType", "input_type", "type"):

@@ -1,8 +1,12 @@
 # Dependency management and local validation
 
+This document records the dependency architecture and historical baseline.
+See [COMPATIBILITY.md](COMPATIBILITY.md) for current shared DSS 14/15 validation;
+the runtime and development requirements remain unchanged.
+
 **Initial architecture assessment.** The version snapshot below is unchanged.
 The subsequent [PSC timeout correction](PSC_TIMEOUT.md) supersedes the initial
-two failing tests and SDK contract failure recorded here: the current suite has
+two failing tests and SDK contract failure recorded here: that baseline has
 **190 passing tests**, and real SDK imports/API checks pass. Current affected-file
 lint/type findings and remaining customer validation limits are in that report.
 

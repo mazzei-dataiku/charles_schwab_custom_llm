@@ -1,5 +1,9 @@
 # Gemma PSC embedding timeout correction
 
+This is the historical 190-test PSC correction record. The correction is retained
+in the shared DSS 14/15 implementation; current results and live validation
+requirements are in [COMPATIBILITY.md](COMPATIBILITY.md).
+
 Reviewed and tested on 2026-12-29 with local CPython **3.13.1** and
 `google-cloud-aiplatform==1.165.1`. **Customer-runtime parity: UNVERIFIED.**
 
