@@ -1,0 +1,9 @@
+# Includes the exact same runtime specification used by Dataiku.
+-r code-env/python/spec/requirements.txt
+
+# Validated development baselines; not customer runtime dependencies.
+pytest>=9.0.3
+pytest-mock>=3.17.0
+ruff>=0.17.8
+mypy>=2.5.0
+pytest-cov>=7.1.0

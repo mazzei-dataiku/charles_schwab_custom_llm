@@ -1,0 +1,34 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["python-lib"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+# Dataiku uses three independent files called llm.py. check_types.py runs each
+# separately so mypy checks all entrypoints without a duplicate-module error.
+files = ["python-lib", "scripts"]
+mypy_path = "python-lib"
+check_untyped_defs = true
+warn_unused_ignores = true
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = ["dataiku", "dataiku.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# This SDK-owned optional transport adapter does not publish typing metadata.
+# Its real import is verified by scripts/check_environment.py.
+module = ["requests_toolbelt.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+branch = true
+source = ["python-lib/vertexai_shared", "python-llms"]
+
+[tool.coverage.report]
+show_missing = true
