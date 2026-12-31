@@ -14,6 +14,17 @@ deployed model. No model size, project, or endpoint identifier is hardcoded.
 3. Set `endpoint_id` to the dedicated public Vertex AI endpoint hosting the model.
 4. Set `max_tokens` (default 1024, positive integer) and `temperature` (default
    0.0, finite non-negative number).
+5. Select **Reasoning effort**: **Low** (default), **Medium**, or **High**.
+   Their configuration values are `low`, `medium`, and `high`. Existing saved
+   configurations without `reasoning_effort` automatically use `low`; other
+   values, including explicit null, are rejected.
+
+The same reasoning setting applies to GPT-OSS 20B and 120B. Low is the default
+for basic LLM Mesh and compatible Agent text-chat workflows. Higher reasoning
+effort may increase latency and consume more of the configured output token
+budget. `max_tokens` covers both reasoning and final answer generation, so the
+model can use its entire budget before producing any final answer. The existing
+defaults of 1024 output tokens and temperature 0.0 are unchanged.
 
 During setup, the provider reads the endpoint's SDK
 `dedicated_endpoint_enabled` property and requires it to be true. Credentials
@@ -33,9 +44,10 @@ overrides are not implemented.
 ## Supported contract
 
 Each request contains one `instances` entry with
-`@requestFormat: "chatCompletions"`, ordered `messages`, `max_tokens`, and
-`temperature`. System, user, and assistant content must be strings. History and
-whitespace are preserved; message metadata, including reasoning, is not forwarded.
+`@requestFormat: "chatCompletions"`, ordered `messages`, `max_tokens`,
+`temperature`, and `reasoning_effort`. System, user, and assistant content must be
+strings. History and whitespace are preserved; message metadata, including
+reasoning, is not forwarded.
 
 `response.predictions` must be a dictionary or a single-element list containing
 one dictionary. The adapter reads `choices[0].message.content` only. Separate
@@ -62,8 +74,13 @@ is retained.
 Supported `finish_reason` values are `stop`, `length`, and `content_filter`,
 returned as Dataiku `finishReason`. Unknown/missing reasons fail explicitly.
 An empty final answer with `stop` is rejected, including reasoning-only output.
-Empty string content with `length` or `content_filter` is preserved; explicit
-null content is accepted only for `content_filter`.
+When `finish_reason` is `length` and final content is missing, null, empty, or
+whitespace-only, the provider raises a sanitized error explaining that the
+generation budget was exhausted before a final answer. It recommends reducing
+reasoning effort or increasing **Max output tokens**. Nonempty content with
+`length` is still returned with its original usage and termination metadata;
+it can be an incomplete answer. Empty or explicit null content remains accepted
+for `content_filter`.
 
 Streaming waits for the completed prediction, then emits one text chunk and one
 footer containing finish reason and any available token counts. It is not
@@ -99,8 +116,44 @@ absent/partial metadata, valid zeros, and malformed values in completions and
 streaming footers. Local tests use the existing minimal DSS base-class doubles;
 no live GCP requests are made.
 
-No live compatibility claim is made for DSS 14 or DSS 15. Before deployment,
-validate discovery/configuration, ADC/service-account refresh, multi-turn text
+Reasoning-effort regressions cover the default for older configurations, all
+three values for both model sizes, invalid values, actual SDK request
+serialization, and successful responses with separate reasoning metadata.
+Budget-exhaustion regressions cover absent/null/empty/whitespace final content
+in dictionary and list envelopes, including streaming failure before any chunk.
+Successful completions and footers retain token counts and finish reasons.
+
+### Reported Prompt Studio and direct Vertex AI evidence
+
+The developer reported a live Dataiku Prompt Studio issue with GPT-OSS 120B
+using a few-shot financial news classification prompt. Direct Vertex AI testing
+then compared the following behavior at `max_tokens: 4096` and
+`temperature: 0.0`:
+
+| Observation | Before adding reasoning effort | With `reasoning_effort: "low"` |
+| --- | --- | --- |
+| Finish reason | `length` | `stop` |
+| Final content | Null; no final answer | Valid JSON classification response |
+| Completion tokens | 4096 | 193 |
+
+The reasoning effort used by the earlier request was not explicitly supplied.
+These user-reported results motivate the new low default; they were not rerun
+during implementation. They do not establish a general latency/quality guarantee,
+GPT-OSS 20B behavior, or live compatibility of this updated revision on DSS 14
+and DSS 15.
+
+### Troubleshooting generation budget exhaustion
+
+If the new budget-exhaustion error appears, select **Low** reasoning effort
+or increase **Max output tokens**, then rerun the prompt. If already using Low,
+increase the budget as needed for the prompt. Increasing reasoning effort can
+leave fewer tokens for the final answer at the same budget. A nonempty answer
+ending with `length` may still be truncated; check JSON validity before using
+it downstream. The provider does not validate or enforce structured JSON output.
+No raw reasoning or provider response body is included in the error.
+
+No live compatibility claim is made for this updated revision on DSS 14 or DSS
+15. Before deployment, validate discovery/configuration, ADC/service-account refresh, multi-turn text
 chat, usage, length termination, and completed-response streaming on both target
 DSS versions and both model endpoints. Existing Gemini/Gemma and embedding
 workflows retain their own validation requirements in

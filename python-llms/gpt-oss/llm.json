@@ -16,7 +16,7 @@
       "name": "max_tokens",
       "label": "Max output tokens",
       "type": "INT",
-      "description": "Maximum output token budget sent to the deployed model.",
+      "description": "Maximum generation token budget, including both reasoning and final answer generation.",
       "defaultValue": 1024,
       "mandatory": false
     },
@@ -27,6 +27,28 @@
       "description": "Non-negative sampling temperature sent to the deployed model.",
       "defaultValue": 0.0,
       "mandatory": false
+    },
+    {
+      "name": "reasoning_effort",
+      "label": "Reasoning effort",
+      "type": "SELECT",
+      "description": "Select how much reasoning the model performs. Low is recommended for basic LLM Mesh workloads. Higher reasoning effort may increase latency and consume more of the configured output token budget, which includes both reasoning and final answer generation.",
+      "mandatory": false,
+      "defaultValue": "low",
+      "selectChoices": [
+        {
+          "value": "low",
+          "label": "Low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "high",
+          "label": "High"
+        }
+      ]
     }
   ]
 }

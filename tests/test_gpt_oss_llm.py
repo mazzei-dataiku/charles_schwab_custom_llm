@@ -99,6 +99,7 @@ def test_setup_reuses_auth_and_dedicated_sdk_for_both_sizes(
     provider.endpoint_class.assert_called_once_with(endpoint_name=endpoint_id)
     provider.private.assert_not_called()
     assert plugin_config == original
+    assert provider.llm._config["reasoning_effort"] == "low"
     assert not hasattr(provider.module, "MyEmbeddingModel")
 
 
@@ -139,6 +140,7 @@ def test_completion_and_stream_use_shared_transport_wrapper(
                 "messages": QUERY["messages"],
                 "max_tokens": 256,
                 "temperature": 0.4,
+                "reasoning_effort": "low",
             }
         ],
         use_dedicated_endpoint=True,
@@ -150,13 +152,29 @@ def test_completion_and_stream_use_shared_transport_wrapper(
 def test_descriptor_defaults_match_sent_generation_settings(provider):
     descriptor = json.loads((ROOT / "python-llms/gpt-oss/llm.json").read_text())
     fields = {p["name"]: p for p in descriptor["params"]}
-    assert set(fields) == {"endpoint_id", "max_tokens", "temperature"}
+    assert set(fields) == {
+        "endpoint_id",
+        "max_tokens",
+        "temperature",
+        "reasoning_effort",
+    }
     assert fields["endpoint_id"]["mandatory"] is True
     configure(provider, max_tokens=None, temperature=None)
     provider.llm.process(QUERY, None, {})
     instance = provider.endpoint.predict.call_args.kwargs["instances"][0]
     assert instance["max_tokens"] == fields["max_tokens"]["defaultValue"] == 1024
     assert instance["temperature"] == fields["temperature"]["defaultValue"] == 0.0
+    assert (
+        instance["reasoning_effort"]
+        == fields["reasoning_effort"]["defaultValue"]
+        == "low"
+    )
+    assert fields["reasoning_effort"]["type"] == "SELECT"
+    assert fields["reasoning_effort"]["selectChoices"] == [
+        {"value": "low", "label": "Low"},
+        {"value": "medium", "label": "Medium"},
+        {"value": "high", "label": "High"},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -176,6 +194,15 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
         ("endpoint_id", None),
         ("endpoint_id", "  "),
         ("endpoint_type", "PRIVATE_PSC"),
+        ("reasoning_effort", None),
+        ("reasoning_effort", ""),
+        ("reasoning_effort", "LOW"),
+        ("reasoning_effort", " low "),
+        ("reasoning_effort", "minimal"),
+        ("reasoning_effort", True),
+        ("reasoning_effort", 1),
+        ("reasoning_effort", []),
+        ("reasoning_effort", {}),
     ],
 )
 def test_invalid_config_fails_before_sdk_setup(provider, key, value):
@@ -423,12 +450,20 @@ def sdk_transport(provider, mocker):
     )
 
 
+@pytest.mark.parametrize("reasoning_effort", ["low", "medium", "high"])
 def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
     sdk_transport,
+    reasoning_effort,
 ):
     transport = sdk_transport
     provider = transport.provider
-    configure(provider, endpoint_id=transport.resource, max_tokens=128, temperature=0.2)
+    configure(
+        provider,
+        endpoint_id=transport.resource,
+        max_tokens=128,
+        temperature=0.2,
+        reasoning_effort=reasoning_effort,
+    )
     assert provider.llm.process(QUERY, {}, {}) == {
         "text": "Answer",
         "promptTokens": 8,
@@ -457,6 +492,7 @@ def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
                 "messages": QUERY["messages"],
                 "max_tokens": 128,
                 "temperature": 0.2,
+                "reasoning_effort": reasoning_effort,
             }
         ]
     }
@@ -489,6 +525,93 @@ def test_sdk_http_error_body_is_sanitized(sdk_transport, caplog):
     transport.send.assert_called_once()
     assert error.value.__context__ is None
     assert error.value.__cause__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(error.value)) + caplog.text
+    )
+
+
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+@pytest.mark.parametrize("reasoning_effort", ["low", "medium", "high"])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("finish_reason", ["stop", "length"])
+def test_reasoning_effort_preserves_answer_usage_and_finish_reason(
+    provider,
+    endpoint_id,
+    reasoning_effort,
+    streaming,
+    finish_reason,
+    caplog,
+):
+    configure(
+        provider,
+        endpoint_id=endpoint_id,
+        reasoning_effort=reasoning_effort,
+        max_tokens=4096,
+    )
+    prediction = provider.endpoint.predict.return_value.predictions
+    answer = '{"classification": "neutral"}'
+    prediction["choices"][0]["message"]["content"] = answer
+    prediction["choices"][0]["finish_reason"] = finish_reason
+    prediction["usage"]["completion_tokens"] = 193
+    metadata = {
+        "promptTokens": 8,
+        "completionTokens": 193,
+        "finishReason": finish_reason,
+    }
+    if streaming:
+        result = list(provider.llm.process_stream(QUERY, {}, {}))
+        assert result == [{"chunk": {"text": answer}}, {"footer": metadata}]
+    else:
+        result = provider.llm.process(QUERY, {}, {})
+        assert result == {"text": answer, **metadata}
+    instance = provider.endpoint.predict.call_args.kwargs["instances"][0]
+    assert instance["reasoning_effort"] == reasoning_effort
+    assert instance["max_tokens"] == 4096
+    assert instance["temperature"] == 0.0
+    assert "PRIVATE_MARKER" not in repr(result) + caplog.text
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "has_content,content",
+    [
+        (False, None),
+        (True, None),
+        (True, ""),
+        (True, " \n\t"),
+    ],
+)
+def test_budget_exhaustion_fails_without_emitting_reasoning_or_empty_chunks(
+    provider,
+    wrapped,
+    streaming,
+    has_content,
+    content,
+    caplog,
+):
+    configure(provider, max_tokens=4096)
+    prediction = provider.endpoint.predict.return_value.predictions
+    choice = prediction["choices"][0]
+    choice["finish_reason"] = "length"
+    if has_content:
+        choice["message"]["content"] = content
+    else:
+        del choice["message"]["content"]
+    prediction["usage"]["completion_tokens"] = 4096
+    if wrapped:
+        provider.endpoint.predict.return_value.predictions = [prediction]
+    with pytest.raises(
+        gpt_oss.GPTOSSError, match="before producing a final answer"
+    ) as error:
+        if streaming:
+            next(provider.llm.process_stream(QUERY, {}, {}))
+        else:
+            provider.llm.process(QUERY, {}, {})
+    message = str(error.value)
+    assert "Reduce reasoning effort" in message
+    assert "increase the Max output tokens" in message
     assert (
         "PRIVATE_MARKER"
         not in "".join(traceback.format_exception(error.value)) + caplog.text

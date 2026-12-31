@@ -28,10 +28,21 @@ def validate_generation_settings(config):
         or temperature < 0
     ):
         raise TypeError("Invalid model setting: temperature must be finite and >= 0")
-    return {"max_tokens": max_tokens, "temperature": float(temperature)}
+    reasoning_effort = config.get("reasoning_effort", "low")
+    if reasoning_effort not in ("low", "medium", "high"):
+        raise TypeError(
+            "Invalid model setting: reasoning_effort must be one of low, medium, or high"
+        )
+    return {
+        "max_tokens": max_tokens,
+        "temperature": float(temperature),
+        "reasoning_effort": reasoning_effort,
+    }
 
 
-def build_chat_instances(query, settings, *, max_tokens, temperature):
+def build_chat_instances(
+    query, settings, *, max_tokens, temperature, reasoning_effort="low"
+):
     if settings is None:
         settings = {}
     if not isinstance(settings, dict):
@@ -69,6 +80,7 @@ def build_chat_instances(query, settings, *, max_tokens, temperature):
             "messages": normalized,
             "max_tokens": max_tokens,
             "temperature": temperature,
+            "reasoning_effort": reasoning_effort,
         }
     ]
 
@@ -101,6 +113,13 @@ def normalize_response(predictions):
     if finish not in ("stop", "length", "content_filter"):
         raise GPTOSSError("Invalid GPT-OSS response: unsupported finish reason")
     content = message.get("content")
+    if finish == "length" and (
+        content is None or (isinstance(content, str) and not content.strip())
+    ):
+        raise GPTOSSError(
+            "GPT-OSS exhausted its generation token budget before producing a final answer. "
+            "Reduce reasoning effort or increase the Max output tokens setting."
+        )
     if content is None and "content" in message and finish == "content_filter":
         content = ""
     if not isinstance(content, str):

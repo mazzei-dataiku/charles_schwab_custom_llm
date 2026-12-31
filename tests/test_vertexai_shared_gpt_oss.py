@@ -137,9 +137,9 @@ def test_missing_content_does_not_fall_back_to_reasoning():
 
 
 @pytest.mark.parametrize(
-    "finish,content", [("length", ""), ("content_filter", ""), ("content_filter", None)]
+    "finish,content", [("content_filter", ""), ("content_filter", None)]
 )
-def test_empty_truncated_or_filtered_answer_preserves_termination(finish, content):
+def test_empty_filtered_answer_preserves_termination(finish, content):
     payload = prediction()
     payload["choices"][0].update(finish_reason=finish)
     payload["choices"][0]["message"]["content"] = content
@@ -199,6 +199,7 @@ def test_request_preserves_roles_history_and_whitespace_without_reasoning():
             ],
             "max_tokens": 99,
             "temperature": 0.3,
+            "reasoning_effort": "low",
         }
     ]
     assert query == original
@@ -224,3 +225,39 @@ def test_invalid_messages_are_rejected_with_safe_errors(query):
     with pytest.raises(TypeError) as error:
         gpt_oss.build_chat_instances(query, {}, max_tokens=1, temperature=0)
     assert "PRIVATE_REASONING" not in str(error.value)
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("content", [None, "", " \n\t"])
+def test_exhausted_budget_without_final_content_is_actionable_and_private(
+    wrapped, content, caplog
+):
+    payload = prediction()
+    payload["choices"][0]["finish_reason"] = "length"
+    payload["choices"][0]["message"]["content"] = content
+    payload["usage"]["completion_tokens"] = 4096
+    original = copy.deepcopy(payload)
+    with pytest.raises(
+        gpt_oss.GPTOSSError, match="exhausted its generation token budget"
+    ) as error:
+        gpt_oss.normalize_response([payload] if wrapped else payload)
+    assert "Reduce reasoning effort" in str(error.value)
+    assert "increase the Max output tokens" in str(error.value)
+    assert "PRIVATE_REASONING" not in str(error.value) + caplog.text
+    assert payload == original
+
+
+def test_exhausted_budget_with_absent_content_is_actionable():
+    payload = prediction()
+    payload["choices"][0]["finish_reason"] = "length"
+    del payload["choices"][0]["message"]["content"]
+    with pytest.raises(gpt_oss.GPTOSSError, match="before producing a final answer"):
+        gpt_oss.normalize_response(payload)
+
+
+def test_exhausted_budget_with_malformed_content_remains_invalid():
+    payload = prediction()
+    payload["choices"][0]["finish_reason"] = "length"
+    payload["choices"][0]["message"]["content"] = []
+    with pytest.raises(gpt_oss.GPTOSSError, match="expected final text content"):
+        gpt_oss.normalize_response(payload)
