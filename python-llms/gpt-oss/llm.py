@@ -40,6 +40,10 @@ class MyLLM(BaseLLM):
                 endpoint_id=endpoint_id.strip(), endpoint_type="DEDICATED"
             )
             dedicated_enabled = endpoint.dedicated_endpoint_enabled
+            if dedicated_enabled is True:
+                endpoint.authorized_session = gpt_oss.build_authorized_session(
+                    endpoint.credentials
+                )
         except Exception:  # noqa: BLE001 -- SDK/auth errors may contain private data.
             self._endpoint = None
             failure = gpt_oss.GPTOSSError(

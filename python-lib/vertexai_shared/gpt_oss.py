@@ -1,6 +1,36 @@
 """Limited GPT-OSS chat contract; never serialize provider responses or reasoning."""
 
+import json
 import math
+import secrets
+
+from google.auth.credentials import with_scopes_if_required
+from google.auth.transport.requests import AuthorizedSession
+
+
+class GPTOSSAuthorizedSession(AuthorizedSession):
+    """Refresh the inference salt even on Google Auth's recursive 401 replay."""
+
+    def request(self, method, url, *args, **kwargs):
+        if method.upper() == "POST" and url.endswith(":predict"):
+            data = args[0] if args else kwargs.get("data")
+            if not isinstance(data, (str, bytes, bytearray)):
+                raise ValueError("GPT-OSS prediction requires a serialized JSON body")
+            payload = json.loads(data)
+            for instance in payload["instances"]:
+                instance["cache_salt"] = secrets.token_urlsafe(32)
+            if args:
+                args = (json.dumps(payload), *args[1:])
+            else:
+                kwargs["data"] = json.dumps(payload)
+        return super().request(method, url, *args, **kwargs)
+
+
+def build_authorized_session(credentials):
+    credentials = with_scopes_if_required(
+        credentials, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+    return GPTOSSAuthorizedSession(credentials)
 
 
 class GPTOSSError(RuntimeError):
@@ -81,6 +111,7 @@ def build_chat_instances(
             "max_tokens": max_tokens,
             "temperature": temperature,
             "reasoning_effort": reasoning_effort,
+            "cache_salt": secrets.token_urlsafe(32),
         }
     ]
 

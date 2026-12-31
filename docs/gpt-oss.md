@@ -43,6 +43,34 @@ overrides are not implemented.
 
 ## Supported contract
 
+### Targeted prefix-cache workaround
+
+Every GPT-OSS generation instance includes `cache_salt`, generated using
+`secrets.token_urlsafe(32)`. The dedicated GPT-OSS provider selects this behavior
+for both model sizes and any endpoint aliases configured through it; no model-name
+matching is added. Gemini, Gemma, and embeddings are unaffected.
+
+A GPT-OSS-only Google Auth session regenerates the salt immediately before each
+prediction HTTP attempt, including automatic 401 credential-refresh replays.
+Salts are never saved in model configuration or reused across calls. The plugin
+does not add inference retries or fall back to an unsalted request on rejection.
+
+This targets the user-reproduced prefix-cache reuse defect on GPT-OSS-120B with
+`pytorch-vllm-serve:20251205_0916_RC01`, `g4-standard-96`, two NVIDIA Blackwell
+GPUs, and tensor parallelism 2. Direct dedicated-REST testing reported fresh salt:
+`stop`/177 completion tokens/valid JSON; reused salt: `length`/4096/null content;
+new salt: `stop`/187/valid JSON. These results were supplied by the user and were
+not reproduced during implementation. Related upstream evidence is tracked in
+[vLLM issue #31422](https://github.com/vllm-project/vllm/issues/31422).
+
+Unique salts prevent cross-request prefix-cache reuse and may increase inference
+latency. Reconsider the workaround after the affected GCP serving containers are
+corrected and validated. Automatic Google Auth retry behavior is tested with the
+installed SDK and mocked HTTP; externally configured proxy/HTTP-adapter retries
+that replay serialized bytes below that session are not controlled by this
+adapter and must be disabled or assessed separately. Existing tool-calling and
+structured-output limitations remain unchanged.
+
 Each request contains one `instances` entry with
 `@requestFormat: "chatCompletions"`, ordered `messages`, `max_tokens`,
 `temperature`, and `reasoning_effort`. System, user, and assistant content must be

@@ -36,7 +36,9 @@ def http_boundary(mocker):
         send.return_value = response
         return send
 
-    return respond
+    yield respond
+    for call in send.call_args_list:
+        assert "cache_salt" not in str(call.args[1].body)
 
 
 @pytest.mark.parametrize("as_json", [False, True])
@@ -303,6 +305,7 @@ def test_gemma_chat_and_embedding_use_sdk_boundary(
     else:
         assert chat_kwargs["use_dedicated_endpoint"] is True
     assert chat_kwargs["instances"]
+    assert all("cache_salt" not in instance for instance in chat_kwargs["instances"])
 
     endpoint.predict.reset_mock()
     endpoint.predict.return_value = SimpleNamespace(predictions=[{"embedding": [1, 2]}])

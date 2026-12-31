@@ -4,6 +4,7 @@ import json
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 import requests
@@ -30,6 +31,7 @@ def provider(mocker):
     sdk_endpoint_class = aiplatform.Endpoint
     endpoint_class = mocker.patch.object(aiplatform, "Endpoint", autospec=True)
     endpoint_class.return_value.dedicated_endpoint_enabled = True
+    endpoint_class.return_value.credentials = Credentials("unit-test-token")
     private = mocker.patch.object(aiplatform, "PrivateEndpoint", autospec=True)
     endpoint_class.return_value.predict.return_value = SimpleNamespace(
         predictions={
@@ -141,6 +143,7 @@ def test_completion_and_stream_use_shared_transport_wrapper(
                 "max_tokens": 256,
                 "temperature": 0.4,
                 "reasoning_effort": "low",
+                "cache_salt": ANY,
             }
         ],
         use_dedicated_endpoint=True,
@@ -493,6 +496,7 @@ def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
                 "max_tokens": 128,
                 "temperature": 0.2,
                 "reasoning_effort": reasoning_effort,
+                "cache_salt": ANY,
             }
         ]
     }
@@ -500,6 +504,60 @@ def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
     assert transport.send.call_args.kwargs["verify"] is True
     assert isinstance(transport.predict.spy_return, Prediction)
     assert isinstance(transport.predict.spy_return.predictions, dict)
+    assert len(json.loads(prepared.body)["instances"][0]["cache_salt"]) == 43
+
+
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_consecutive_requests_have_fresh_salts(provider, endpoint_id, streaming):
+    configure(provider, endpoint_id=endpoint_id)
+    for _ in range(2):
+        if streaming:
+            list(provider.llm.process_stream(QUERY, {}, {}))
+        else:
+            provider.llm.process(QUERY, {}, {})
+    instances = [
+        c.kwargs["instances"][0] for c in provider.endpoint.predict.call_args_list
+    ]
+    assert len(instances[0]["cache_salt"]) == len(instances[1]["cache_salt"]) == 43
+    assert instances[0]["cache_salt"] != instances[1]["cache_salt"]
+    assert "cache_salt" not in provider.llm._config
+
+
+def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker):
+    transport = sdk_transport
+    configure(transport.provider, endpoint_id=transport.resource)
+    success = transport.response
+    unauthorized = requests.Response()
+    unauthorized.status_code = 401
+    unauthorized._content = b"{}"
+    transport.send.side_effect = [unauthorized, success]
+    credentials = transport.provider.llm._endpoint.authorized_session.credentials
+
+    def refresh(request):
+        credentials.token = "unit-test-refreshed-token"
+
+    mocker.patch.object(credentials, "refresh", side_effect=refresh)
+    assert transport.provider.llm.process(QUERY, {}, {})["text"] == "Answer"
+    requests_sent = [c.args[1] for c in transport.send.call_args_list]
+    assert len(requests_sent) == 2
+    bodies = [json.loads(r.body) for r in requests_sent]
+    salts = [body["instances"][0].pop("cache_salt") for body in bodies]
+    assert salts[0] != salts[1]
+    assert bodies[0] == bodies[1]
+    assert (
+        requests_sent[1].headers["Authorization"] == "Bearer unit-test-refreshed-token"
+    )
+
+
+def test_rejected_salt_does_not_trigger_unsalted_retry(sdk_transport):
+    transport = sdk_transport
+    configure(transport.provider, endpoint_id=transport.resource)
+    transport.response.status_code = 400
+    transport.response._content = b'{"error":"unsupported cache_salt"}'
+    with pytest.raises(gpt_oss.GPTOSSError):
+        transport.provider.llm.process(QUERY, {}, {})
+    transport.send.assert_called_once()
 
 
 def test_sdk_non_dedicated_endpoint_is_rejected_before_prediction(sdk_transport):

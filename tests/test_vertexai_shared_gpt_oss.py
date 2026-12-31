@@ -1,4 +1,5 @@
 import copy
+from unittest.mock import ANY
 
 import pytest
 from vertexai_shared import gpt_oss
@@ -200,6 +201,7 @@ def test_request_preserves_roles_history_and_whitespace_without_reasoning():
             "max_tokens": 99,
             "temperature": 0.3,
             "reasoning_effort": "low",
+            "cache_salt": ANY,
         }
     ]
     assert query == original
