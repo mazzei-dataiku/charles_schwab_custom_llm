@@ -25,7 +25,17 @@ def build_endpoint(*, endpoint_id: str, endpoint_type: str):
     return _aiplatform_module().Endpoint(endpoint_name=endpoint_id)
 
 
-def _predict_psc_with_timeout(*, endpoint, instances, psc_address, timeout):
+def validate_psc_address(psc_address):
+    """Match the SDK's accepted IP/DNS override form; reject URLs and paths."""
+    if not isinstance(psc_address, str) or not re.fullmatch(
+        r"[a-zA-Z0-9.-]+", psc_address
+    ):
+        raise ValueError("A PSC endpoint IP address or DNS name is required")
+
+
+def _predict_psc_with_timeout(
+    *, endpoint, instances, psc_address, timeout, session_factory=None, verify=False
+):
     """Use the documented PSC REST route with a per-request transport timeout.
 
     PrivateEndpoint.predict has no timeout argument in SDK 1.165.1. Use public
@@ -37,21 +47,18 @@ def _predict_psc_with_timeout(*, endpoint, instances, psc_address, timeout):
     from google.auth.transport.requests import AuthorizedSession
     from google.cloud.aiplatform.models import Prediction
 
-    # Match the SDK's accepted IP/DNS override form; never accept a URL or path.
-    if not isinstance(psc_address, str) or not re.fullmatch(
-        r"[a-zA-Z0-9.-]+", psc_address
-    ):
-        raise ValueError("A PSC endpoint IP address or DNS name is required")
+    validate_psc_address(psc_address)
 
     endpoint.wait()
     credentials = with_scopes_if_required(
         endpoint.credentials, scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
     url = f"https://{psc_address}/v1/{endpoint.resource_name}:predict"
-    with AuthorizedSession(credentials) as session:
-        # Match the SDK's PSC default, including Requests' CA-bundle overrides.
-        # Certificate trust configuration is a separate deployment concern.
-        session.verify = False
+    factory = session_factory or AuthorizedSession
+    with factory(credentials) as session:
+        # Preserve existing callers' SDK-compatible TLS behavior. GPT-OSS opts
+        # into verification and its per-attempt cache-salt session explicitly.
+        session.verify = verify
         response = session.post(
             url,
             json={"instances": instances},
@@ -69,7 +76,16 @@ def _predict_psc_with_timeout(*, endpoint, instances, psc_address, timeout):
     )
 
 
-def predict(*, endpoint, endpoint_type: str, instances, psc_address=None, timeout=None):
+def predict(
+    *,
+    endpoint,
+    endpoint_type: str,
+    instances,
+    psc_address=None,
+    timeout=None,
+    psc_session_factory=None,
+    psc_verify=False,
+):
     endpoint_type = (endpoint_type or "PRIVATE_PSC").strip().upper()
 
     if endpoint_type == "PRIVATE_PSC" and timeout is not None:
@@ -78,6 +94,8 @@ def predict(*, endpoint, endpoint_type: str, instances, psc_address=None, timeou
             instances=instances,
             psc_address=psc_address,
             timeout=timeout,
+            session_factory=psc_session_factory,
+            verify=psc_verify,
         )
 
     kwargs = {"instances": instances}

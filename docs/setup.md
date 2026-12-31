@@ -46,8 +46,14 @@ Refer to the plugin's code environment configuration for the exact Python versio
 
 Configuration options depend on the model implementation.
 
-For GPT-OSS, use a dedicated public endpoint and credentials that can read its
-metadata and invoke predictions. Defaults are 1024 output tokens, temperature
+For GPT-OSS, select Dedicated or Private Service Connect (PSC) and enter the
+deployed Vertex Endpoint ID. Credentials must be able to read endpoint metadata
+and invoke predictions. PSC also requires the existing plugin-level `psc_address`,
+private network/DNS reachability, project allowlisting, and trusted TLS certificates
+matching the address. Configurations without an endpoint type retain Dedicated
+routing. Live GPT-OSS PSC deployment validation is outstanding; see the
+[PSC prerequisites and manual procedure](gpt-oss.md#psc-configuration-and-prerequisites).
+Defaults are 1024 output tokens, temperature
 0.0, low reasoning effort, and enabled **Bypass prefix cache reuse**. Existing
 connections inherit the new defaults when fields are absent; explicit false for
 cache bypass is retained. See [GPT-OSS configuration](gpt-oss.md).

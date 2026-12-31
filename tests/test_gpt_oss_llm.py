@@ -8,6 +8,8 @@ from unittest.mock import ANY
 
 import pytest
 import requests
+from google.auth.exceptions import RefreshError
+from google.auth.transport.requests import AuthorizedSession
 from google.cloud import aiplatform
 from google.cloud.aiplatform.models import Prediction
 from google.cloud.aiplatform_v1.types import Endpoint as EndpointResource
@@ -32,6 +34,7 @@ def provider(mocker):
     endpoint_class = mocker.patch.object(aiplatform, "Endpoint", autospec=True)
     endpoint_class.return_value.dedicated_endpoint_enabled = True
     endpoint_class.return_value.credentials = Credentials("unit-test-token")
+    sdk_private_class = aiplatform.PrivateEndpoint
     private = mocker.patch.object(aiplatform, "PrivateEndpoint", autospec=True)
     endpoint_class.return_value.predict.return_value = SimpleNamespace(
         predictions={
@@ -54,6 +57,7 @@ def provider(mocker):
         init=init,
         endpoint_class=endpoint_class,
         sdk_endpoint_class=sdk_endpoint_class,
+        sdk_private_class=sdk_private_class,
         endpoint=endpoint_class.return_value,
         private=private,
     )
@@ -186,11 +190,10 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
     ]
 
 
-@pytest.mark.parametrize("endpoint_type_ui", ["DEDICATED", "PRIVATE_PSC"])
 @pytest.mark.parametrize("top_p_ui", [0.95, 0.1, 1.0])
 @pytest.mark.parametrize("streaming", [False, True])
-def test_ui_only_settings_preserve_saved_config_requests_and_routing(
-    provider, mocker, endpoint_type_ui, top_p_ui, streaming
+def test_ui_only_top_p_preserves_saved_config_requests_and_dedicated_routing(
+    provider, mocker, top_p_ui, streaming
 ):
     mocker.patch.object(gpt_oss.secrets, "token_urlsafe", return_value="fixed-test-salt")
 
@@ -221,20 +224,14 @@ def test_ui_only_settings_preserve_saved_config_requests_and_routing(
 
     saved_config_result = run()
     assert (
-        run(endpoint_type_ui=endpoint_type_ui, top_p_ui=top_p_ui) == saved_config_result
+        run(endpoint_type_ui="DEDICATED", top_p_ui=top_p_ui) == saved_config_result
     )
 
 
-@pytest.mark.parametrize("endpoint_type_ui", ["DEDICATED", "PRIVATE_PSC"])
-def test_ui_endpoint_selection_preserves_existing_endpoint_validation(
-    provider, endpoint_type_ui
-):
-    with pytest.raises(TypeError, match="requires a dedicated public endpoint"):
-        configure(
-            provider, endpoint_type="PRIVATE_PSC", endpoint_type_ui=endpoint_type_ui
-        )
-    provider.init.assert_not_called()
-    provider.endpoint_class.assert_not_called()
+def test_dropdown_selection_takes_precedence_over_legacy_endpoint_type(provider):
+    configure(provider, endpoint_type="PRIVATE_PSC", endpoint_type_ui="DEDICATED")
+    provider.endpoint_class.assert_called_once_with(endpoint_name="test-endpoint")
+    provider.private.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -253,7 +250,7 @@ def test_ui_endpoint_selection_preserves_existing_endpoint_validation(
         ("endpoint_id", ""),
         ("endpoint_id", None),
         ("endpoint_id", "  "),
-        ("endpoint_type", "PRIVATE_PSC"),
+        ("endpoint_type", "INVALID"),
         ("reasoning_effort", None),
         ("reasoning_effort", ""),
         ("reasoning_effort", "LOW"),
@@ -450,8 +447,11 @@ def test_absent_usage_is_omitted_in_completion_and_footer(provider, streaming):
 
 
 @pytest.fixture
-def sdk_transport(provider, mocker):
+def sdk_transport(provider, mocker, monkeypatch, request):
     """Run real SDK predict/auth/Requests with metadata and HTTP I/O mocked."""
+    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("CURL_CA_BUNDLE", raising=False)
+    endpoint_type = getattr(request, "param", "DEDICATED")
     resource = "projects/test-project/locations/us-central1/endpoints/123"
     metadata = EndpointResource(
         name=resource,
@@ -459,6 +459,8 @@ def sdk_transport(provider, mocker):
         dedicated_endpoint_enabled=True,
         dedicated_endpoint_dns="dedicated.example.invalid",
     )
+    if endpoint_type == "PRIVATE_PSC":
+        metadata.private_service_connect_config.enable_private_service_connect = True
     getter = mocker.patch.object(
         provider.sdk_endpoint_class,
         "_get_gca_resource",
@@ -473,14 +475,22 @@ def sdk_transport(provider, mocker):
     )
 
     def construct(endpoint_name):
-        return provider.sdk_endpoint_class(
+        constructor = (
+            provider.sdk_private_class
+            if endpoint_type == "PRIVATE_PSC"
+            else provider.sdk_endpoint_class
+        )
+        return constructor(
             endpoint_name=endpoint_name,
             project="test-project",
             location="us-central1",
             credentials=Credentials("unit-test-token"),
         )
 
-    provider.endpoint_class.side_effect = construct
+    if endpoint_type == "PRIVATE_PSC":
+        provider.private.side_effect = construct
+    else:
+        provider.endpoint_class.side_effect = construct
     response = requests.Response()
     response.status_code = 200
     response._content = json.dumps(
@@ -507,19 +517,36 @@ def sdk_transport(provider, mocker):
         response=response,
         send=send,
         predict=predict,
+        endpoint_type=endpoint_type,
+        psc_address="psc.example.internal",
     )
 
 
+def configure_transport(transport, **settings):
+    transport.provider.llm.set_config(
+        {
+            "endpoint_id": transport.resource,
+            "endpoint_type_ui": transport.endpoint_type,
+            **settings,
+        },
+        {
+            "project_id": "test-project",
+            "location": "us-central1",
+            "psc_address": transport.psc_address,
+        },
+    )
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 @pytest.mark.parametrize("reasoning_effort", ["low", "medium", "high"])
-def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
+def test_transport_serializes_request_and_returns_dictionary(
     sdk_transport,
     reasoning_effort,
 ):
     transport = sdk_transport
     provider = transport.provider
-    configure(
-        provider,
-        endpoint_id=transport.resource,
+    configure_transport(
+        transport,
         max_tokens=128,
         temperature=0.2,
         reasoning_effort=reasoning_effort,
@@ -541,7 +568,7 @@ def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
     assert prepared.method == "POST"
     assert (
         prepared.url
-        == f"https://dedicated.example.invalid/v1/{transport.resource}:predict"
+        == f"https://{transport.psc_address if transport.endpoint_type == 'PRIVATE_PSC' else 'dedicated.example.invalid'}/v1/{transport.resource}:predict"
     )
     assert prepared.headers["Authorization"] == "Bearer unit-test-token"
     assert prepared.headers["Content-Type"] == "application/json"
@@ -562,6 +589,13 @@ def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
     assert isinstance(transport.predict.spy_return, Prediction)
     assert isinstance(transport.predict.spy_return.predictions, dict)
     assert len(json.loads(prepared.body)["instances"][0]["cache_salt"]) == 43
+    if transport.endpoint_type == "PRIVATE_PSC":
+        provider.endpoint_class.assert_not_called()
+        assert (
+            transport.predict.call_args.kwargs["psc_address"] == transport.psc_address
+        )
+    else:
+        provider.private.assert_not_called()
 
 
 @pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
@@ -633,11 +667,10 @@ def test_cache_setting_descriptor_is_gpt_oss_only():
 
 
 @pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker, enabled):
     transport = sdk_transport
-    configure(
-        transport.provider, endpoint_id=transport.resource, bypassPrefixCache=enabled
-    )
+    configure_transport(transport, bypassPrefixCache=enabled)
     success = transport.response
     unauthorized = requests.Response()
     unauthorized.status_code = 401
@@ -664,9 +697,10 @@ def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker, enabled):
     )
 
 
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 def test_rejected_salt_does_not_trigger_unsalted_retry(sdk_transport):
     transport = sdk_transport
-    configure(transport.provider, endpoint_id=transport.resource)
+    configure_transport(transport)
     transport.response.status_code = 400
     transport.response._content = b'{"error":"unsupported cache_salt"}'
     with pytest.raises(gpt_oss.GPTOSSError):
@@ -685,9 +719,10 @@ def test_sdk_non_dedicated_endpoint_is_rejected_before_prediction(sdk_transport)
     transport.send.assert_not_called()
 
 
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 def test_sdk_http_error_body_is_sanitized(sdk_transport, caplog):
     transport = sdk_transport
-    configure(transport.provider, endpoint_id=transport.resource)
+    configure_transport(transport)
     transport.response.status_code = 403
     transport.response._content = (
         b'{"error":"PRIVATE_MARKER reasoning_content credentials"}'
@@ -788,3 +823,324 @@ def test_budget_exhaustion_fails_without_emitting_reasoning_or_empty_chunks(
         "PRIVATE_MARKER"
         not in "".join(traceback.format_exception(error.value)) + caplog.text
     )
+
+
+@pytest.mark.parametrize("key", ["endpoint_type_ui", "endpoint_type"])
+@pytest.mark.parametrize("value", [None, "", "INVALID", True, 1, [], {}])
+def test_invalid_endpoint_types_fail_before_auth(provider, mocker, key, value):
+    auth = mocker.spy(provider.module.vertex_auth, "build_credentials")
+    with pytest.raises(
+        TypeError, match="endpoint_type must be one of PRIVATE_PSC or DEDICATED"
+    ):
+        configure(provider, **{key: value})
+    auth.assert_not_called()
+    provider.init.assert_not_called()
+    provider.endpoint_class.assert_not_called()
+    provider.private.assert_not_called()
+
+
+@pytest.mark.parametrize("endpoint_id", [None, "", " "])
+def test_psc_missing_endpoint_id_fails_before_sdk_setup(provider, endpoint_id):
+    with pytest.raises(TypeError, match="Missing model setting: endpoint_id"):
+        provider.llm.set_config(
+            {"endpoint_id": endpoint_id, "endpoint_type_ui": "PRIVATE_PSC"},
+            {
+                "project_id": "test-project",
+                "location": "us-central1",
+                "psc_address": "10.0.0.1",
+            },
+        )
+    provider.init.assert_not_called()
+    provider.private.assert_not_called()
+    provider.endpoint_class.assert_not_called()
+
+
+@pytest.mark.parametrize("key", ["project_id", "location"])
+@pytest.mark.parametrize("value", [None, "", " ", 123])
+def test_psc_invalid_project_or_location_fails_before_sdk_setup(provider, key, value):
+    plugin_config = {
+        "project_id": "test-project",
+        "location": "us-central1",
+        "psc_address": "10.0.0.1",
+        key: value,
+    }
+    with pytest.raises(TypeError, match=f"Missing plugin setting: {key}"):
+        provider.llm.set_config(
+            {"endpoint_id": "test-endpoint", "endpoint_type_ui": "PRIVATE_PSC"},
+            plugin_config,
+        )
+    provider.init.assert_not_called()
+    provider.private.assert_not_called()
+    provider.endpoint_class.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        None,
+        "",
+        " ",
+        "https://private.invalid",
+        "private.invalid/path",
+        "user@private.invalid",
+        "private.invalid:443",
+        123,
+    ],
+)
+def test_psc_requires_valid_plugin_address_before_auth(provider, mocker, address):
+    auth = mocker.spy(provider.module.vertex_auth, "build_credentials")
+    with pytest.raises(TypeError, match="plugin setting: psc_address"):
+        provider.llm.set_config(
+            {"endpoint_id": "test-endpoint", "endpoint_type_ui": "PRIVATE_PSC"},
+            {
+                "project_id": "test-project",
+                "location": "us-central1",
+                "psc_address": address,
+            },
+        )
+    auth.assert_not_called()
+    provider.private.assert_not_called()
+    provider.endpoint_class.assert_not_called()
+
+
+@pytest.mark.parametrize("key", ["endpoint_type_ui", "endpoint_type"])
+@pytest.mark.parametrize("auth_method", ["ADC", "SERVICE_ACCOUNT"])
+def test_psc_configuration_reuses_shared_auth_and_endpoint(
+    provider, mocker, key, auth_method
+):
+    auth = mocker.patch.object(
+        provider.module.vertex_auth,
+        "build_credentials",
+        return_value=Credentials("test-token"),
+    )
+    provider.private.return_value.private_service_connect_config.enable_private_service_connect = True
+    plugin_config = {
+        "project_id": "test-project",
+        "location": "us-central1",
+        "psc_address": "10.0.0.1",
+        "auth_method": auth_method,
+    }
+    original = dict(plugin_config)
+    provider.llm.set_config(
+        {"endpoint_id": " test-endpoint ", key: " private_psc "}, plugin_config
+    )
+    auth.assert_called_once_with(original)
+    provider.init.assert_called_once_with(
+        project="test-project", location="us-central1", credentials=auth.return_value
+    )
+    provider.private.assert_called_once_with(endpoint_name="test-endpoint")
+    provider.endpoint_class.assert_not_called()
+    assert provider.llm._endpoint_type == "PRIVATE_PSC"
+    assert plugin_config == original
+
+
+@pytest.mark.parametrize("sdk_transport", ["PRIVATE_PSC"], indirect=True)
+def test_psc_requires_psc_enabled_metadata(sdk_transport):
+    sdk_transport.metadata.private_service_connect_config.enable_private_service_connect = False
+    sdk_transport.metadata.network = (
+        "projects/test/global/networks/private-service-access"
+    )
+    with pytest.raises(gpt_oss.GPTOSSError, match="selected routing type"):
+        configure_transport(sdk_transport)
+    sdk_transport.provider.endpoint_class.assert_not_called()
+    sdk_transport.send.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize("stage", ["auth", "metadata"])
+def test_psc_setup_failure_is_private_and_never_falls_back(
+    sdk_transport, mocker, stage, caplog
+):
+    error = RuntimeError("PRIVATE_MARKER token private-infrastructure")
+    if stage == "auth":
+        mocker.patch.object(
+            sdk_transport.provider.module.vertex_auth,
+            "build_credentials",
+            side_effect=error,
+        )
+    else:
+        sdk_transport.getter.side_effect = error
+    with pytest.raises(gpt_oss.GPTOSSError, match="setup failed") as failure:
+        configure_transport(sdk_transport)
+    assert failure.value.__context__ is None
+    assert failure.value.__cause__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(failure.value)) + caplog.text
+    )
+    sdk_transport.provider.endpoint_class.assert_not_called()
+    sdk_transport.send.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.ConnectTimeout("PRIVATE_MARKER"),
+        requests.exceptions.ReadTimeout("PRIVATE_MARKER"),
+        requests.exceptions.ConnectionError("PRIVATE_MARKER"),
+        requests.exceptions.SSLError("PRIVATE_MARKER"),
+        RefreshError("PRIVATE_MARKER"),
+    ],
+)
+def test_psc_transport_failure_is_private_and_never_falls_back(
+    sdk_transport, error, caplog
+):
+    configure_transport(sdk_transport)
+    sdk_transport.send.side_effect = error
+    with pytest.raises(gpt_oss.GPTOSSError, match="prediction failed") as failure:
+        sdk_transport.provider.llm.process(QUERY, {}, {})
+    assert failure.value.__context__ is None
+    assert failure.value.__cause__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(failure.value)) + caplog.text
+    )
+    sdk_transport.send.assert_called_once()
+    sdk_transport.provider.endpoint_class.assert_not_called()
+    sdk_transport.gapic.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 500, 503])
+def test_psc_http_failures_never_fall_back(sdk_transport, mocker, status):
+    configure_transport(sdk_transport)
+    sdk_transport.response.status_code = status
+    sdk_transport.response._content = b'{"error":{"message":"PRIVATE_MARKER"}}'
+    mocker.patch.object(
+        sdk_transport.provider.llm._endpoint.credentials,
+        "refresh",
+        side_effect=RefreshError("PRIVATE_MARKER"),
+    )
+    with pytest.raises(gpt_oss.GPTOSSError, match="prediction failed") as failure:
+        sdk_transport.provider.llm.process(QUERY, {}, {})
+    assert failure.value.__context__ is None
+    assert "PRIVATE_MARKER" not in str(failure.value)
+    sdk_transport.send.assert_called_once()
+    sdk_transport.provider.endpoint_class.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["PRIVATE_PSC"], indirect=True)
+def test_psc_tls_uses_configured_ca_bundle_and_closes_session(
+    sdk_transport, mocker, monkeypatch
+):
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/unit-test/psc-ca.pem")
+    close = mocker.spy(AuthorizedSession, "close")
+    configure_transport(sdk_transport)
+    assert sdk_transport.provider.llm.process(QUERY, {}, {})["text"] == "Answer"
+    assert sdk_transport.send.call_args.kwargs["verify"] == "/unit-test/psc-ca.pem"
+    close.assert_called_once()
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+def test_routes_preserve_multi_turn_json_text_cache_and_top_p_inactivity(
+    sdk_transport, enabled, streaming, endpoint_id
+):
+    configure_transport(
+        sdk_transport,
+        endpoint_id=endpoint_id,
+        bypassPrefixCache=enabled,
+        max_tokens=2048,
+        temperature=0.3,
+        reasoning_effort="medium",
+        top_p_ui=0.1,
+    )
+    answer = '{"classification": "neutral"}'
+    payload = json.loads(sdk_transport.response.content)
+    payload["predictions"]["choices"][0]["message"]["content"] = answer
+    sdk_transport.response._content = json.dumps(payload).encode()
+    query = {
+        "messages": [
+            {"role": "system", "content": "Return JSON"},
+            {"role": "user", "content": "Example"},
+            {"role": "assistant", "content": '{"example": true}'},
+            {"role": "user", "content": "Classify this"},
+        ]
+    }
+    for _ in range(2):
+        if streaming:
+            assert list(sdk_transport.provider.llm.process_stream(query, {}, {})) == [
+                {"chunk": {"text": answer}},
+                {
+                    "footer": {
+                        "promptTokens": 8,
+                        "completionTokens": 5,
+                        "finishReason": "stop",
+                    }
+                },
+            ]
+        else:
+            assert sdk_transport.provider.llm.process(query, {}, {}) == {
+                "text": answer,
+                "promptTokens": 8,
+                "completionTokens": 5,
+                "finishReason": "stop",
+            }
+    salts = []
+    for call in sdk_transport.send.call_args_list:
+        body = json.loads(call.args[1].body)
+        instance = body["instances"][0]
+        if enabled:
+            salts.append(instance.pop("cache_salt"))
+        assert instance == {
+            "@requestFormat": "chatCompletions",
+            "messages": query["messages"],
+            "max_tokens": 2048,
+            "temperature": 0.3,
+            "reasoning_effort": "medium",
+        }
+        assert call.kwargs["timeout"] == 60
+        assert call.kwargs["verify"] is True
+        assert call.args[1].url.startswith(
+            f"https://{sdk_transport.psc_address if sdk_transport.endpoint_type == 'PRIVATE_PSC' else 'dedicated.example.invalid'}/"
+        )
+    if enabled:
+        assert len(salts[0]) == len(salts[1]) == 43
+        assert salts[0] != salts[1]
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"tools": [{"type": "function", "function": {"name": "example"}}]},
+        {"functions": [{"name": "example"}]},
+    ],
+)
+def test_routes_preserve_explicit_tool_rejection(sdk_transport, settings):
+    configure_transport(sdk_transport)
+    with pytest.raises(TypeError, match="does not support tools"):
+        sdk_transport.provider.llm.process(QUERY, settings, {})
+    sdk_transport.send.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("content", [None, "", " \n\t"])
+def test_routes_preserve_budget_exhaustion_errors(sdk_transport, streaming, content):
+    configure_transport(sdk_transport)
+    sdk_transport.response._content = json.dumps(
+        {
+            "predictions": {
+                "choices": [
+                    {
+                        "message": {
+                            "content": content,
+                            "reasoning_content": "PRIVATE_MARKER",
+                        },
+                        "finish_reason": "length",
+                    }
+                ]
+            }
+        }
+    ).encode()
+    with pytest.raises(
+        gpt_oss.GPTOSSError, match="exhausted its generation token budget"
+    ):
+        if streaming:
+            next(sdk_transport.provider.llm.process_stream(QUERY, {}, {}))
+        else:
+            sdk_transport.provider.llm.process(QUERY, {}, {})

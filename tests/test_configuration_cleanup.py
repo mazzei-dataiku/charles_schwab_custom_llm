@@ -148,7 +148,7 @@ def test_standardized_configuration_order_labels_types_and_defaults(name, expect
             assert "defaultValue" not in param
 
 
-def test_ui_only_fields_match_gemma_controls_and_explain_limitations():
+def test_top_p_ui_and_endpoint_controls_match_gemma():
     fields = {
         name: {
             p["name"]: p
@@ -167,8 +167,7 @@ def test_ui_only_fields_match_gemma_controls_and_explain_limitations():
         assert "not yet connected to the inference request" in top_p["description"]
     endpoint = fields["gpt-oss"]["endpoint_type_ui"]
     assert endpoint["selectChoices"] == gemma["endpoint_type"]["selectChoices"]
-    assert "PSC routing is not yet implemented" in endpoint["description"]
-    assert "regardless of this selection" in endpoint["description"]
+    assert endpoint["description"] == gemma["endpoint_type"]["description"]
     assert "endpoint_type" not in fields["gpt-oss"]
 
 

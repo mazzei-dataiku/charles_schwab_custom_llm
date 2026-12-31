@@ -14,12 +14,22 @@ class GPTOSSAuthorizedSession(AuthorizedSession):
     def request(self, method, url, *args, **kwargs):
         if method.upper() == "POST" and url.endswith(":predict"):
             data = args[0] if args else kwargs.get("data")
-            if not isinstance(data, (str, bytes, bytearray)):
-                raise ValueError("GPT-OSS prediction requires a serialized JSON body")
-            payload = json.loads(data)
+            json_body = data is None and "json" in kwargs
+            if json_body:
+                # The shared timed PSC transport uses Requests' JSON argument.
+                # Copy it so auth refresh replays never mutate the caller's data.
+                payload = json.loads(json.dumps(kwargs["json"]))
+            else:
+                if not isinstance(data, (str, bytes, bytearray)):
+                    raise ValueError(
+                        "GPT-OSS prediction requires a serialized JSON body"
+                    )
+                payload = json.loads(data)
             for instance in payload["instances"]:
                 instance["cache_salt"] = secrets.token_urlsafe(32)
-            if args:
+            if json_body:
+                kwargs["json"] = payload
+            elif args:
                 args = (json.dumps(payload), *args[1:])
             else:
                 kwargs["data"] = json.dumps(payload)

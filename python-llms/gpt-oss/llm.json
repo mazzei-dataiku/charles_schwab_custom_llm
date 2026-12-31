@@ -1,7 +1,7 @@
 {
   "meta": {
     "label": "Vertex AI GPT-OSS (20B / 120B)",
-    "description": "GPT-OSS text chat on a dedicated public Vertex AI endpoint. The endpoint selects 20B or 120B. Phase 1 supports completed-response streaming; tools and embeddings are unsupported.",
+    "description": "GPT-OSS text chat on a Dedicated or Private Service Connect (PSC) Vertex AI endpoint. The endpoint selects 20B or 120B. Supports completed-response streaming; tools and embeddings are unsupported.",
     "icon": "fas fa-microchip"
   },
   "params": [
@@ -9,7 +9,7 @@
       "name": "endpoint_type_ui",
       "label": "Endpoint type",
       "type": "SELECT",
-      "description": "Temporary UI-only setting for visual inspection. PSC routing is not yet implemented for GPT-OSS; requests continue to use Dedicated routing regardless of this selection.",
+      "description": "Select how this connection routes requests: Private Service Connect (PSC) uses a private endpoint with the plugin-level PSC address; Dedicated uses Vertex AI's dedicated endpoint routing.",
       "mandatory": false,
       "defaultValue": "DEDICATED",
       "selectChoices": [
@@ -27,7 +27,7 @@
       "name": "endpoint_id",
       "label": "Vertex Endpoint ID",
       "type": "STRING",
-      "description": "Vertex AI endpoint identifier for this model connection (do not use the Dataiku model name). Must host GPT-OSS 20B or 120B on a dedicated public endpoint. PSC is unsupported in Phase 1.",
+      "description": "Vertex AI endpoint identifier for this model connection (do not use the Dataiku model name). The endpoint must host a deployed GPT-OSS-20B or GPT-OSS-120B model.",
       "mandatory": true
     },
     {
