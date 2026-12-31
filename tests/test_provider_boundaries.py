@@ -105,7 +105,9 @@ def test_gemini_chat_uses_real_request_and_response_conversion(mocker, http_boun
         }
     )
     llm = load_provider("gemini-flash").MyLLM()
-    llm.set_config({}, {"project_id": "p", "location": "us-central1"})
+    llm.set_config(
+        {"bypassPrefixCache": True}, {"project_id": "p", "location": "us-central1"}
+    )
     result = llm.process({"messages": [{"role": "user", "content": "hello"}]}, {}, {})
     assert result == {
         "text": "answer",
@@ -234,7 +236,8 @@ def test_gemini_embedding_reaches_http_boundary(mocker, http_boundary, purpose, 
     )
     model = load_provider("gemini-flash").MyEmbeddingModel()
     model.set_config(
-        {"embedding_dimensions": 2}, {"project_id": "p", "location": "us-central1"}
+        {"embedding_dimensions": 2, "bypassPrefixCache": True},
+        {"project_id": "p", "location": "us-central1"},
     )
     assert model.process({"text": "hello", "purpose": purpose}, {}, {}) == {
         "embedding": [0.1, 0.2],
@@ -290,7 +293,12 @@ def test_gemma_chat_and_embedding_use_sdk_boundary(
     }
     llm = module.MyLLM()
     llm.set_config(
-        {"endpoint_id": "chat-id", "endpoint_type": endpoint_type}, plugin_config
+        {
+            "endpoint_id": "chat-id",
+            "endpoint_type": endpoint_type,
+            "bypassPrefixCache": True,
+        },
+        plugin_config,
     )
     events = list(
         llm.process_stream({"messages": [{"role": "user", "content": "hello"}]}, {}, {})
@@ -313,6 +321,7 @@ def test_gemma_chat_and_embedding_use_sdk_boundary(
     model.set_config(
         {
             "embedding_endpoint_id": "embedding-id",
+            "bypassPrefixCache": True,
             "embedding_endpoint_type": endpoint_type,
             "embedding_dimensions": 2,
             "embedding_timeout_seconds": 12,

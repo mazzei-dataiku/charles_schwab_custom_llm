@@ -5,6 +5,18 @@
 For configuration, see [setup](setup.md) and [embeddings](embeddings.md).
 For timeout/TLS details, see the [PSC investigation](PSC_TIMEOUT.md).
 
+### GPT-OSS prefix-cache reuse failures
+
+For repeated GPT-OSS requests ending with `length` and no final content, keep
+**Bypass prefix cache reuse** enabled in the GPT-OSS connection. It defaults to
+enabled for existing connections, generates fresh salts on auth retries, and may
+increase latency by preventing cross-request prefix-cache reuse. Disable it only
+after validating the serving deployment against
+[vLLM issue #31422](https://github.com/vllm-project/vllm/issues/31422).
+Prompts, reasoning settings, and model weights are unchanged. Gemini, Gemma, and
+embeddings are unaffected. See [GPT-OSS configuration](gpt-oss.md) for details and
+the separate generation-budget exhaustion guidance.
+
 ### Empty Responses or Output Token Limits
 
 A Vertex AI response may complete without returning text or function calls if the model exhausts its output token budget.

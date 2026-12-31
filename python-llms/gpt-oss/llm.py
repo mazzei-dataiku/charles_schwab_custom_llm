@@ -40,7 +40,7 @@ class MyLLM(BaseLLM):
                 endpoint_id=endpoint_id.strip(), endpoint_type="DEDICATED"
             )
             dedicated_enabled = endpoint.dedicated_endpoint_enabled
-            if dedicated_enabled is True:
+            if dedicated_enabled is True and self._config["bypassPrefixCache"]:
                 endpoint.authorized_session = gpt_oss.build_authorized_session(
                     endpoint.credentials
                 )

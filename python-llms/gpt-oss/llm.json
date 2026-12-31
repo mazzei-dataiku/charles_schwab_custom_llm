@@ -49,6 +49,14 @@
           "label": "High"
         }
       ]
+    },
+    {
+      "name": "bypassPrefixCache",
+      "label": "Bypass prefix cache reuse",
+      "type": "BOOLEAN",
+      "defaultValue": true,
+      "mandatory": false,
+      "description": "Generate a unique cache salt for each inference request to prevent known GPT-OSS generation failures on affected vLLM deployments. Enabling this setting prevents prefix-cache reuse across requests and may increase inference latency. Disable it only when the serving deployment has been validated to work reliably with prefix caching."
     }
   ]
 }

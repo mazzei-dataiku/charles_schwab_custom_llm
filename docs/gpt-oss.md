@@ -45,7 +45,15 @@ overrides are not implemented.
 
 ### Targeted prefix-cache workaround
 
-Every GPT-OSS generation instance includes `cache_salt`, generated using
+The **Bypass prefix cache reuse** checkbox (`bypassPrefixCache`) is enabled by
+default, including for existing saved GPT-OSS connections where the setting is
+absent. It is available only in the GPT-OSS connection form, alongside reasoning
+effort. Administrators can uncheck it and save the connection without changing
+code or prompts. An explicit false is preserved; non-Boolean values are rejected.
+When disabled, `cache_salt` is omitted entirely and the normal SDK auth session
+is used, allowing the serving deployment to manage prefix caching normally.
+
+When enabled, every GPT-OSS generation instance includes `cache_salt`, generated using
 `secrets.token_urlsafe(32)`. The dedicated GPT-OSS provider selects this behavior
 for both model sizes and any endpoint aliases configured through it; no model-name
 matching is added. Gemini, Gemma, and embeddings are unaffected.
@@ -64,12 +72,26 @@ not reproduced during implementation. Related upstream evidence is tracked in
 [vLLM issue #31422](https://github.com/vllm-project/vllm/issues/31422).
 
 Unique salts prevent cross-request prefix-cache reuse and may increase inference
-latency. Reconsider the workaround after the affected GCP serving containers are
-corrected and validated. Automatic Google Auth retry behavior is tested with the
+latency. They do not modify model weights, reasoning capabilities, message roles,
+few-shot examples, or prompt content. Disable the setting only after the serving
+deployment has been validated against the upstream defect; it can be reconsidered
+once affected GCP containers are corrected. Automatic Google Auth retry behavior is tested with the
 installed SDK and mocked HTTP; externally configured proxy/HTTP-adapter retries
 that replay serialized bytes below that session are not controlled by this
 adapter and must be disabled or assessed separately. Existing tool-calling and
 structured-output limitations remain unchanged.
+
+Both checkbox values are tested for text chat, multi-turn/few-shot conversations,
+completed-response streaming, and automatic auth retries. Gemini and Gemma stay
+unsalted even if their configuration contains `bypassPrefixCache: true`; embedding
+requests are unaffected. No model-name or alias matching is needed because the
+dedicated GPT-OSS provider is the backend boundary. JSON answer text is preserved,
+but tools, enforced structured-output modes, and Cobuild-specific integration
+remain unsupported. Compatible Agent workflows use the same text-chat path.
+
+Retest the original [Prompt Studio prompt-engineering tutorial](https://knowledge.dataiku.com/latest/genai/text-processing/tutorial-prompt-engineering.html)
+with the same prompts and examples on the affected deployment. No successful live
+execution of this updated revision is claimed.
 
 Each request contains one `instances` entry with
 `@requestFormat: "chatCompletions"`, ordered `messages`, `max_tokens`,

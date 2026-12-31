@@ -63,15 +63,25 @@ def validate_generation_settings(config):
         raise TypeError(
             "Invalid model setting: reasoning_effort must be one of low, medium, or high"
         )
+    bypass_prefix_cache = config.get("bypassPrefixCache", True)
+    if not isinstance(bypass_prefix_cache, bool):
+        raise TypeError("Invalid model setting: bypassPrefixCache must be a boolean")
     return {
         "max_tokens": max_tokens,
         "temperature": float(temperature),
         "reasoning_effort": reasoning_effort,
+        "bypassPrefixCache": bypass_prefix_cache,
     }
 
 
 def build_chat_instances(
-    query, settings, *, max_tokens, temperature, reasoning_effort="low"
+    query,
+    settings,
+    *,
+    max_tokens,
+    temperature,
+    reasoning_effort="low",
+    bypassPrefixCache=True,
 ):
     if settings is None:
         settings = {}
@@ -111,7 +121,7 @@ def build_chat_instances(
             "max_tokens": max_tokens,
             "temperature": temperature,
             "reasoning_effort": reasoning_effort,
-            "cache_salt": secrets.token_urlsafe(32),
+            **({"cache_salt": secrets.token_urlsafe(32)} if bypassPrefixCache else {}),
         }
     ]
 

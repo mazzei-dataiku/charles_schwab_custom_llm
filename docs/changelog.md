@@ -5,6 +5,17 @@
 These entries preserve the project release history. The current shared
 implementation still requires [live DSS validation](COMPATIBILITY.md).
 
+## Unreleased — GPT-OSS configurable prefix-cache workaround
+
+- Added the GPT-OSS-only **Bypass prefix cache reuse** Boolean connection setting
+  (`bypassPrefixCache`), defaulting to true for existing and new connections.
+- Preserved explicit false values: disabled connections omit `cache_salt`.
+  Enabled connections retain fresh random salts on each supported HTTP attempt,
+  including automatic authentication retries.
+- Added configuration/isolation and retry regressions; Gemini, Gemma, embeddings,
+  generation defaults, and plugin version remain unchanged. No live validation
+  is claimed. See [GPT-OSS guidance](gpt-oss.md).
+
 ## 1.2.0 — Current metadata version
 
 - `plugin.json` was advanced from 1.1.0 to 1.2.0 in commit `55e7610` on December 8, 2026.

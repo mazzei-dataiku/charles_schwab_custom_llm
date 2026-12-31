@@ -160,8 +160,12 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
         "max_tokens",
         "temperature",
         "reasoning_effort",
+        "bypassPrefixCache",
     }
     assert fields["endpoint_id"]["mandatory"] is True
+    assert fields["bypassPrefixCache"]["defaultValue"] is True
+    assert fields["bypassPrefixCache"]["type"] == "BOOLEAN"
+    assert fields["bypassPrefixCache"]["mandatory"] is False
     configure(provider, max_tokens=None, temperature=None)
     provider.llm.process(QUERY, None, {})
     instance = provider.endpoint.predict.call_args.kwargs["instances"][0]
@@ -524,15 +528,69 @@ def test_consecutive_requests_have_fresh_salts(provider, endpoint_id, streaming)
     assert "cache_salt" not in provider.llm._config
 
 
-def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker):
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("streaming", [True, False])
+def test_cache_setting_only_changes_salt(
+    provider, endpoint_id, enabled, streaming, mocker
+):
+    random_salt = mocker.spy(gpt_oss.secrets, "token_urlsafe")
+    configure(provider, endpoint_id=endpoint_id, bypassPrefixCache=enabled)
+    query = {
+        "messages": [
+            {"role": "system", "content": "Return JSON"},
+            {"role": "user", "content": "Example"},
+            {"role": "assistant", "content": '{"example": true}'},
+            {"role": "user", "content": "Classify this"},
+        ]
+    }
+    if streaming:
+        list(provider.llm.process_stream(query, {}, {}))
+    else:
+        provider.llm.process(query, {}, {})
+    instance = dict(provider.endpoint.predict.call_args.kwargs["instances"][0])
+    if enabled:
+        assert len(instance.pop("cache_salt")) == 43
+        random_salt.assert_called_once_with(32)
+    else:
+        random_salt.assert_not_called()
+    assert instance == {
+        "@requestFormat": "chatCompletions",
+        "messages": query["messages"],
+        "max_tokens": 1024,
+        "temperature": 0.0,
+        "reasoning_effort": "low",
+    }
+    assert provider.llm._config["bypassPrefixCache"] is enabled
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "false", "true", [], {}])
+def test_cache_setting_rejects_non_boolean_values(provider, value):
+    with pytest.raises(TypeError, match="bypassPrefixCache must be a boolean"):
+        configure(provider, bypassPrefixCache=value)
+    provider.init.assert_not_called()
+
+
+def test_cache_setting_descriptor_is_gpt_oss_only():
+    for name in ("gemini-flash", "gemma-4", "gemma-legacy"):
+        assert (
+            "bypassPrefixCache"
+            not in (ROOT / "python-llms" / name / "llm.json").read_text()
+        )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker, enabled):
     transport = sdk_transport
-    configure(transport.provider, endpoint_id=transport.resource)
+    configure(
+        transport.provider, endpoint_id=transport.resource, bypassPrefixCache=enabled
+    )
     success = transport.response
     unauthorized = requests.Response()
     unauthorized.status_code = 401
     unauthorized._content = b"{}"
     transport.send.side_effect = [unauthorized, success]
-    credentials = transport.provider.llm._endpoint.authorized_session.credentials
+    credentials = transport.provider.llm._endpoint.credentials
 
     def refresh(request):
         credentials.token = "unit-test-refreshed-token"
@@ -542,8 +600,11 @@ def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker):
     requests_sent = [c.args[1] for c in transport.send.call_args_list]
     assert len(requests_sent) == 2
     bodies = [json.loads(r.body) for r in requests_sent]
-    salts = [body["instances"][0].pop("cache_salt") for body in bodies]
-    assert salts[0] != salts[1]
+    if enabled:
+        salts = [body["instances"][0].pop("cache_salt") for body in bodies]
+        assert salts[0] != salts[1]
+    else:
+        assert all("cache_salt" not in body["instances"][0] for body in bodies)
     assert bodies[0] == bodies[1]
     assert (
         requests_sent[1].headers["Authorization"] == "Bearer unit-test-refreshed-token"
