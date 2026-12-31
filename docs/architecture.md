@@ -32,7 +32,7 @@ Dataiku DSS
                     Google Cloud Vertex AI
                             |
                             v
-                   Gemini / Gemma Model
+                   Gemini / Gemma / GPT-OSS Model
 ```
 
 The architecture separates model-specific implementations from reusable Vertex AI functionality.
@@ -52,15 +52,17 @@ The architecture separates model-specific implementations from reusable Vertex A
 ├── python-llms/
 │   ├── gemini-flash/
 │   ├── gemma-4/
-│   └── gemma-legacy/
+│   ├── gemma-legacy/
+│   └── gpt-oss/
 ├── python-lib/vertexai_shared/
 ├── scripts/
 └── tests/
 ```
 
-Each provider directory contains `llm.py` and `llm.json`. The entrypoints expose
-chat and embedding classes; [embedding discovery](embeddings.md) remains subject
-to actual DSS validation. All source paths in these guides are relative to the
+Each provider directory contains `llm.py` and `llm.json`. Gemini and Gemma
+entrypoints expose chat and embedding classes; GPT-OSS Phase 1 exposes chat only.
+[Embedding discovery](embeddings.md) remains subject to actual DSS validation.
+All source paths in these guides are relative to the
 repository root unless expressed as Markdown links.
 
 ### Key components
@@ -73,11 +75,13 @@ repository root unless expressed as Markdown links.
 | [client.py](../python-lib/vertexai_shared/client.py) | Vertex endpoint routing and prediction transport |
 | [embeddings.py](../python-lib/vertexai_shared/embeddings.py) | Shared embedding validation and request/response handling |
 | [gemini.py](../python-lib/vertexai_shared/gemini.py) | Gemini API integration, schema conversion and request/response processing |
+| [gpt_oss.py](../python-lib/vertexai_shared/gpt_oss.py) | GPT-OSS text-chat validation, response normalization, and explicit tool rejection |
 | [responses.py](../python-lib/vertexai_shared/responses.py) | Shared response formatting |
 | [streaming.py](../python-lib/vertexai_shared/streaming.py) | Dataiku completed-response streaming helpers |
 | [tests/](../tests/) | Unit and regression tests |
 | [scripts/](../scripts/) | Offline SDK/environment and type checks |
 
-Provider-specific details are in [Gemini chat/tools](gemini.md) and
+Provider-specific details are in [Gemini chat/tools](gemini.md),
+[GPT-OSS Phase 1](gpt-oss.md), and
 [embeddings](embeddings.md). See [dependencies](DEPENDENCIES.md) for the code
 environment architecture and [development](development.md) for local checks.

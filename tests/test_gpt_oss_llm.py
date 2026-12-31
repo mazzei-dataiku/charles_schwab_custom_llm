@@ -1,0 +1,495 @@
+import copy
+import importlib.util
+import json
+import traceback
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import requests
+from google.cloud import aiplatform
+from google.cloud.aiplatform.models import Prediction
+from google.cloud.aiplatform_v1.types import Endpoint as EndpointResource
+from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from vertexai_shared import gpt_oss
+
+ROOT = Path(__file__).resolve().parents[1]
+QUERY = {"messages": [{"role": "user", "content": "Example question"}]}
+
+
+@pytest.fixture
+def provider(mocker):
+    spec = importlib.util.spec_from_file_location(
+        "gpt_oss_llm", ROOT / "python-llms/gpt-oss/llm.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    init = mocker.patch.object(aiplatform, "init", autospec=True)
+    sdk_endpoint_class = aiplatform.Endpoint
+    endpoint_class = mocker.patch.object(aiplatform, "Endpoint", autospec=True)
+    endpoint_class.return_value.dedicated_endpoint_enabled = True
+    private = mocker.patch.object(aiplatform, "PrivateEndpoint", autospec=True)
+    endpoint_class.return_value.predict.return_value = SimpleNamespace(
+        predictions={
+            "choices": [
+                {
+                    "message": {
+                        "content": "Answer",
+                        "reasoning": "PRIVATE_MARKER",
+                        "reasoning_content": "PRIVATE_MARKER",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 8, "completion_tokens": 5},
+        }
+    )
+    return SimpleNamespace(
+        module=module,
+        llm=module.MyLLM(),
+        init=init,
+        endpoint_class=endpoint_class,
+        sdk_endpoint_class=sdk_endpoint_class,
+        endpoint=endpoint_class.return_value,
+        private=private,
+    )
+
+
+def configure(provider, **settings):
+    provider.llm.set_config(
+        {"endpoint_id": "test-endpoint", **settings},
+        {"project_id": "test-project", "location": "us-central1"},
+    )
+
+
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+@pytest.mark.parametrize("auth_method", ["ADC", "SERVICE_ACCOUNT"])
+def test_setup_reuses_auth_and_dedicated_sdk_for_both_sizes(
+    provider, mocker, endpoint_id, auth_method
+):
+    constructor = mocker.patch.object(
+        service_account.Credentials, "from_service_account_info", autospec=True
+    )
+    info = {"client_email": "test@example.invalid", "private_key": "fake-test-key"}
+    plugin_config = {
+        "project_id": "test-project",
+        "location": "us-central1",
+        "auth_method": auth_method,
+        "service_account_json": json.dumps(info),
+        "psc_address": "10.0.0.1",
+    }
+    original = copy.deepcopy(plugin_config)
+    provider.llm.set_config({"endpoint_id": endpoint_id}, plugin_config)
+    if auth_method == "ADC":
+        constructor.assert_not_called()
+        provider.init.assert_called_once_with(
+            project="test-project", location="us-central1"
+        )
+    else:
+        constructor.assert_called_once_with(
+            info, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        provider.init.assert_called_once_with(
+            project="test-project",
+            location="us-central1",
+            credentials=constructor.return_value,
+        )
+    provider.endpoint_class.assert_called_once_with(endpoint_name=endpoint_id)
+    provider.private.assert_not_called()
+    assert plugin_config == original
+    assert not hasattr(provider.module, "MyEmbeddingModel")
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_completion_and_stream_use_shared_transport_wrapper(
+    provider, wrapped, streaming, caplog
+):
+    configure(provider, max_tokens=256, temperature=0.4)
+    if wrapped:
+        provider.endpoint.predict.return_value.predictions = [
+            provider.endpoint.predict.return_value.predictions
+        ]
+    if streaming:
+        result = list(provider.llm.process_stream(QUERY, {}, {}))
+        assert result == [
+            {"chunk": {"text": "Answer"}},
+            {
+                "footer": {
+                    "promptTokens": 8,
+                    "completionTokens": 5,
+                    "finishReason": "stop",
+                }
+            },
+        ]
+    else:
+        result = provider.llm.process(QUERY, {}, {})
+        assert result == {
+            "text": "Answer",
+            "promptTokens": 8,
+            "completionTokens": 5,
+            "finishReason": "stop",
+        }
+    provider.endpoint.predict.assert_called_once_with(
+        instances=[
+            {
+                "@requestFormat": "chatCompletions",
+                "messages": QUERY["messages"],
+                "max_tokens": 256,
+                "temperature": 0.4,
+            }
+        ],
+        use_dedicated_endpoint=True,
+        timeout=60,
+    )
+    assert "PRIVATE_MARKER" not in repr(result) + caplog.text
+
+
+def test_descriptor_defaults_match_sent_generation_settings(provider):
+    descriptor = json.loads((ROOT / "python-llms/gpt-oss/llm.json").read_text())
+    fields = {p["name"]: p for p in descriptor["params"]}
+    assert set(fields) == {"endpoint_id", "max_tokens", "temperature"}
+    assert fields["endpoint_id"]["mandatory"] is True
+    configure(provider, max_tokens=None, temperature=None)
+    provider.llm.process(QUERY, None, {})
+    instance = provider.endpoint.predict.call_args.kwargs["instances"][0]
+    assert instance["max_tokens"] == fields["max_tokens"]["defaultValue"] == 1024
+    assert instance["temperature"] == fields["temperature"]["defaultValue"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("max_tokens", True),
+        ("max_tokens", 0),
+        ("max_tokens", -1),
+        ("max_tokens", 1.5),
+        ("max_tokens", "1024"),
+        ("temperature", True),
+        ("temperature", -0.1),
+        ("temperature", "0.2"),
+        ("temperature", float("nan")),
+        ("temperature", float("inf")),
+        ("endpoint_id", ""),
+        ("endpoint_id", None),
+        ("endpoint_id", "  "),
+        ("endpoint_type", "PRIVATE_PSC"),
+    ],
+)
+def test_invalid_config_fails_before_sdk_setup(provider, key, value):
+    with pytest.raises(TypeError):
+        configure(provider, **{key: value})
+    provider.init.assert_not_called()
+    provider.endpoint_class.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "plugin_config",
+    [None, {}, {"project_id": "p"}, {"project_id": "p", "location": " "}],
+)
+def test_missing_plugin_settings_rejected(provider, plugin_config):
+    with pytest.raises(TypeError):
+        provider.llm.set_config({"endpoint_id": "test-endpoint"}, plugin_config)
+    provider.init.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"tools": [{"type": "function", "function": {"name": "private-tool"}}]},
+        {"tools": {}},
+        {"functions": [{"name": "private-tool"}]},
+        {"toolChoice": "required"},
+        {"toolChoice": "auto"},
+        {"toolChoice": {"type": "tool_name", "name": "private-tool"}},
+        {"tool_choice": "required"},
+        {"function_call": {"name": "private-tool"}},
+    ],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+def test_requested_tools_fail_before_prediction(provider, settings, streaming):
+    configure(provider)
+    with pytest.raises(TypeError, match="does not support tool"):
+        if streaming:
+            list(provider.llm.process_stream(QUERY, settings, {}))
+        else:
+            provider.llm.process(QUERY, settings, {})
+    provider.endpoint.predict.assert_not_called()
+
+
+def test_empty_tools_and_explicit_none_choice_allow_basic_chat(provider):
+    configure(provider)
+    provider.llm.process(QUERY, {"tools": [], "toolChoice": "none"}, {})
+    assert "tools" not in provider.endpoint.predict.call_args.kwargs["instances"][0]
+
+
+@pytest.mark.parametrize(
+    "key", ["toolCalls", "tool_calls", "toolOutputs", "function_call"]
+)
+def test_tool_history_rejected_before_prediction(provider, key):
+    configure(provider)
+    query = {"messages": [{"role": "assistant", "content": "", key: [{"id": "c"}]}]}
+    with pytest.raises(TypeError, match="tool history"):
+        provider.llm.process(query, {}, {})
+    provider.endpoint.predict.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["auth", "init", "endpoint", "predict"])
+def test_boundary_failures_never_expose_body_or_exception_context(
+    provider, mocker, stage, caplog
+):
+    failure = RuntimeError("PRIVATE_MARKER reasoning_content credentials request body")
+    if stage == "auth":
+        mocker.patch.object(
+            provider.module.vertex_auth, "build_credentials", side_effect=failure
+        )
+    elif stage == "init":
+        provider.init.side_effect = failure
+    elif stage == "endpoint":
+        provider.endpoint_class.side_effect = failure
+    else:
+        configure(provider)
+        provider.endpoint.predict.side_effect = failure
+    with pytest.raises(gpt_oss.GPTOSSError) as error:
+        if stage == "predict":
+            list(provider.llm.process_stream(QUERY, {}, {}))
+        else:
+            configure(provider)
+    assert error.value.__context__ is None
+    assert error.value.__cause__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(error.value)) + caplog.text
+    )
+
+
+def test_malformed_response_stream_emits_nothing_and_does_not_expose_reasoning(
+    provider, caplog
+):
+    configure(provider)
+    provider.endpoint.predict.return_value.predictions = {
+        "choices": [
+            {"message": {"reasoning": "PRIVATE_MARKER"}, "finish_reason": "stop"}
+        ]
+    }
+    stream = provider.llm.process_stream(QUERY, {}, {})
+    with pytest.raises(gpt_oss.GPTOSSError) as error:
+        next(stream)
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(error.value)) + caplog.text
+    )
+
+
+@pytest.mark.parametrize("enabled", [False, None, "true", 1])
+def test_setup_rejects_non_dedicated_endpoints(provider, enabled, caplog):
+    provider.endpoint.dedicated_endpoint_enabled = enabled
+    with pytest.raises(
+        gpt_oss.GPTOSSError, match="select a public Vertex AI endpoint"
+    ) as error:
+        configure(provider)
+    assert error.value.__context__ is None
+    assert provider.llm._endpoint is None
+    provider.endpoint.predict.assert_not_called()
+    assert not caplog.text
+
+
+def test_endpoint_metadata_lookup_failure_is_sanitized(provider, mocker, caplog):
+    mocker.patch.object(
+        type(provider.endpoint),
+        "dedicated_endpoint_enabled",
+        new_callable=mocker.PropertyMock,
+        create=True,
+        side_effect=RuntimeError("PRIVATE_MARKER credential details"),
+    )
+    with pytest.raises(gpt_oss.GPTOSSError, match="setup failed") as error:
+        configure(provider)
+    assert error.value.__context__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(error.value)) + caplog.text
+    )
+    provider.endpoint.predict.assert_not_called()
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "usage,expected",
+    [
+        ({}, {}),
+        ({"prompt_tokens": 0}, {"promptTokens": 0}),
+        ({"completion_tokens": 4}, {"completionTokens": 4}),
+        (
+            {"prompt_tokens": 0, "completion_tokens": 0},
+            {"promptTokens": 0, "completionTokens": 0},
+        ),
+    ],
+)
+def test_optional_usage_is_preserved_in_completion_and_footer(
+    provider, streaming, usage, expected
+):
+    configure(provider)
+    provider.endpoint.predict.return_value.predictions["usage"] = usage
+    if streaming:
+        events = list(provider.llm.process_stream(QUERY, {}, {}))
+        assert events == [
+            {"chunk": {"text": "Answer"}},
+            {"footer": {"finishReason": "stop", **expected}},
+        ]
+    else:
+        assert provider.llm.process(QUERY, {}, {}) == {
+            "text": "Answer",
+            "finishReason": "stop",
+            **expected,
+        }
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_absent_usage_is_omitted_in_completion_and_footer(provider, streaming):
+    configure(provider)
+    del provider.endpoint.predict.return_value.predictions["usage"]
+    if streaming:
+        assert list(provider.llm.process_stream(QUERY, {}, {})) == [
+            {"chunk": {"text": "Answer"}},
+            {"footer": {"finishReason": "stop"}},
+        ]
+    else:
+        assert provider.llm.process(QUERY, {}, {}) == {
+            "text": "Answer",
+            "finishReason": "stop",
+        }
+
+
+@pytest.fixture
+def sdk_transport(provider, mocker):
+    """Run real SDK predict/auth/Requests with metadata and HTTP I/O mocked."""
+    resource = "projects/test-project/locations/us-central1/endpoints/123"
+    metadata = EndpointResource(
+        name=resource,
+        create_time={"seconds": 1},
+        dedicated_endpoint_enabled=True,
+        dedicated_endpoint_dns="dedicated.example.invalid",
+    )
+    getter = mocker.patch.object(
+        provider.sdk_endpoint_class,
+        "_get_gca_resource",
+        autospec=True,
+        return_value=metadata,
+    )
+    gapic = mocker.patch.object(
+        provider.sdk_endpoint_class,
+        "_prediction_client",
+        new_callable=mocker.PropertyMock,
+        side_effect=AssertionError("Regular prediction client must not be used"),
+    )
+
+    def construct(endpoint_name):
+        return provider.sdk_endpoint_class(
+            endpoint_name=endpoint_name,
+            project="test-project",
+            location="us-central1",
+            credentials=Credentials("unit-test-token"),
+        )
+
+    provider.endpoint_class.side_effect = construct
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps(
+        {
+            "predictions": provider.endpoint.predict.return_value.predictions,
+            "deployedModelId": "test-deployment",
+        }
+    ).encode()
+
+    def respond(session, prepared, **kwargs):
+        response.request = prepared
+        return response
+
+    send = mocker.patch.object(
+        requests.Session, "send", autospec=True, side_effect=respond
+    )
+    predict = mocker.spy(provider.module.vertex_client, "predict")
+    return SimpleNamespace(
+        provider=provider,
+        resource=resource,
+        metadata=metadata,
+        getter=getter,
+        gapic=gapic,
+        response=response,
+        send=send,
+        predict=predict,
+    )
+
+
+def test_sdk_dedicated_transport_serializes_request_and_returns_dictionary(
+    sdk_transport,
+):
+    transport = sdk_transport
+    provider = transport.provider
+    configure(provider, endpoint_id=transport.resource, max_tokens=128, temperature=0.2)
+    assert provider.llm.process(QUERY, {}, {}) == {
+        "text": "Answer",
+        "promptTokens": 8,
+        "completionTokens": 5,
+        "finishReason": "stop",
+    }
+    transport.getter.assert_called_once_with(
+        provider.llm._endpoint,
+        resource_name=transport.resource,
+    )
+    transport.gapic.assert_not_called()
+    transport.send.assert_called_once()
+    session, prepared = transport.send.call_args.args
+    assert isinstance(session, requests.Session)
+    assert prepared.method == "POST"
+    assert (
+        prepared.url
+        == f"https://dedicated.example.invalid/v1/{transport.resource}:predict"
+    )
+    assert prepared.headers["Authorization"] == "Bearer unit-test-token"
+    assert prepared.headers["Content-Type"] == "application/json"
+    assert json.loads(prepared.body) == {
+        "instances": [
+            {
+                "@requestFormat": "chatCompletions",
+                "messages": QUERY["messages"],
+                "max_tokens": 128,
+                "temperature": 0.2,
+            }
+        ]
+    }
+    assert transport.send.call_args.kwargs["timeout"] == 60
+    assert transport.send.call_args.kwargs["verify"] is True
+    assert isinstance(transport.predict.spy_return, Prediction)
+    assert isinstance(transport.predict.spy_return.predictions, dict)
+
+
+def test_sdk_non_dedicated_endpoint_is_rejected_before_prediction(sdk_transport):
+    transport = sdk_transport
+    transport.metadata.dedicated_endpoint_enabled = False
+    with pytest.raises(gpt_oss.GPTOSSError, match="dedicated endpoints enabled"):
+        configure(transport.provider, endpoint_id=transport.resource)
+    transport.getter.assert_called_once()
+    transport.predict.assert_not_called()
+    transport.gapic.assert_not_called()
+    transport.send.assert_not_called()
+
+
+def test_sdk_http_error_body_is_sanitized(sdk_transport, caplog):
+    transport = sdk_transport
+    configure(transport.provider, endpoint_id=transport.resource)
+    transport.response.status_code = 403
+    transport.response._content = (
+        b'{"error":"PRIVATE_MARKER reasoning_content credentials"}'
+    )
+    with pytest.raises(gpt_oss.GPTOSSError, match="prediction failed") as error:
+        transport.provider.llm.process(QUERY, {}, {})
+    transport.send.assert_called_once()
+    assert error.value.__context__ is None
+    assert error.value.__cause__ is None
+    assert (
+        "PRIVATE_MARKER"
+        not in "".join(traceback.format_exception(error.value)) + caplog.text
+    )

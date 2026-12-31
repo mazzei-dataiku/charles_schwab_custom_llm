@@ -6,6 +6,12 @@
 
 A custom Charles Schwab LLM Mesh plugin that connects Dataiku DSS to Google Cloud Vertex AI. It provides access to Gemini Flash, Gemma 4, and legacy Gemma models through a unified integration.
 
+GPT-OSS 20B and 120B are available through a separate Phase 1 provider using a
+dedicated public Vertex AI endpoint. It supports text chat, conversation history,
+usage/finish metadata, and completed-response streaming. Tools, embeddings, PSC,
+and Cobuild-specific features are unsupported for this provider; see the
+[GPT-OSS guide](docs/gpt-oss.md) for setup and validation limits.
+
 The plugin supports chat completions, multi-turn conversations, tool and function calling, text embeddings, token usage reporting, finish-reason handling, and completed-response streaming for LLM Mesh, Agents, and Cobuild workflows. Available capabilities depend on the selected provider and deployed model.
 
 ## Quick setup
@@ -38,6 +44,7 @@ See the [development guide](docs/development.md) for additional testing, linting
 | [Embeddings](docs/embeddings.md) | Embedding backends, configuration, and document/query hints |
 | [Embedding validation history](docs/embedding-validation-history.md) | Knowledge Bank testing evidence and validation history |
 | [Gemini chat and tools](docs/gemini.md) | Chat capabilities, tool calling, and response metadata |
+| [GPT-OSS Phase 1](docs/gpt-oss.md) | Dedicated endpoint chat, configuration, supported contracts, and limitations |
 | [Troubleshooting](docs/troubleshooting.md) | Authentication, token limits, schemas, and tool-call failures |
 | [Development](docs/development.md) | Local environment and validation workflow |
 | [Dependencies](docs/DEPENDENCIES.md) | Runtime and development dependency information |

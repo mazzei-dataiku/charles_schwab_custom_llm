@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "label": "Vertex AI GPT-OSS (20B / 120B)",
+    "description": "GPT-OSS text chat on a dedicated public Vertex AI endpoint. The endpoint selects 20B or 120B. Phase 1 supports completed-response streaming; tools and embeddings are unsupported.",
+    "icon": "fas fa-brain"
+  },
+  "params": [
+    {
+      "name": "endpoint_id",
+      "label": "Vertex Endpoint ID",
+      "type": "STRING",
+      "description": "Dedicated public Vertex AI endpoint hosting GPT-OSS 20B or 120B. This is not the Dataiku model entry ID. PSC is unsupported in Phase 1.",
+      "mandatory": true
+    },
+    {
+      "name": "max_tokens",
+      "label": "Max output tokens",
+      "type": "INT",
+      "description": "Maximum output token budget sent to the deployed model.",
+      "defaultValue": 1024,
+      "mandatory": false
+    },
+    {
+      "name": "temperature",
+      "label": "Temperature",
+      "type": "DOUBLE",
+      "description": "Non-negative sampling temperature sent to the deployed model.",
+      "defaultValue": 0.0,
+      "mandatory": false
+    }
+  ]
+}
