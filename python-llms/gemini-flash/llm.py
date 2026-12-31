@@ -215,9 +215,12 @@ class MyEmbeddingModel(BaseEmbeddingModel):
             value = config.get(key, default_value)
             return default_value if value is None else value
 
-        location = vertex_embeddings.validate_embedding_location(
-            _get_with_default("embedding_location", plugin_config["location"])
-        )
+        embedding_location = config.get("embedding_location")
+        if embedding_location is None or (
+            isinstance(embedding_location, str) and not embedding_location.strip()
+        ):
+            embedding_location = plugin_config["location"]
+        location = vertex_embeddings.validate_embedding_location(embedding_location)
 
         model_id = _get_with_default(
             "embedding_model_id",

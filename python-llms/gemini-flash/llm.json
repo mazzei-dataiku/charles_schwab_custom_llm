@@ -73,16 +73,17 @@
     },
     {
       "name": "embedding_location",
-      "label": "Embedding location",
+      "label": "Embedding location override",
       "type": "STRING",
-      "description": "Optional Vertex AI location for the embedding publisher model. Defaults to the plugin-level location.",
+      "description": "Optional regional override for embedding inference. Leave blank to inherit the plugin-level location. Retain an override when the embedding model requires a different region; global is not supported for embeddings.",
       "mandatory": false
     },
     {
       "name": "embedding_dimensions",
       "label": "Embedding dimensions",
       "type": "INT",
-      "description": "Optional requested embedding output dimensionality. Leave empty to use the model default.",
+      "description": "Requested embedding output dimensionality for models that support it. Use 0 for the model's native dimensions; leave empty for the same behavior.",
+      "defaultValue": 0,
       "mandatory": false
     },
     {
@@ -105,7 +106,7 @@
       "name": "embedding_document_task_type",
       "label": "Embedding document task type",
       "type": "STRING",
-      "description": "Vertex embedding task type for document embeddings.",
+      "description": "Vertex embedding task type for document hints in the query, settings, or settings.context. Requests without a document hint use the query task type.",
       "mandatory": false,
       "defaultValue": "RETRIEVAL_DOCUMENT"
     }

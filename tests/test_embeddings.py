@@ -40,10 +40,19 @@ def test_gemini_chat_config_without_embedding_settings_still_valid(monkeypatch):
     llm = module.MyLLM()
     llm.set_config({}, {"project_id": "p", "location": "us-central1"})
 
+    assert llm._plugin_config["location"] == "global"
     assert llm._config["model_id"] == "gemini-3.8-flash"
 
 
-def test_gemini_embedding_request_construction_and_document_task(monkeypatch):
+@pytest.mark.parametrize(
+    "query_hint,settings",
+    [
+        ({"purpose": "document"}, {}),
+        ({}, {"purpose": "document"}),
+        ({}, {"context": {"purpose": "document"}}),
+    ],
+)
+def test_gemini_embedding_request_construction_and_document_task(monkeypatch, query_hint, settings):
     module = _load_module("gemini_flash_embedding", "python-llms/gemini-flash/llm.py")
 
     class Credentials:
@@ -80,7 +89,7 @@ def test_gemini_embedding_request_construction_and_document_task(monkeypatch):
         {"project_id": "p", "location": "global"},
     )
 
-    out = model.process({"text": "hello", "purpose": "document"}, {}, {})
+    out = model.process({"text": "hello", **query_hint}, settings, {})
 
     assert out == {"embedding": [0.1, 0.2, 0.3], "promptTokens": 7}
     assert calls[0]["url"] == (
@@ -188,7 +197,15 @@ def test_gemini_embedding_malformed_vector_rejected(monkeypatch):
         ("gemma_legacy_embedding", "python-llms/gemma-legacy/llm.py"),
     ],
 )
-def test_gemma_embedding_routing_and_document_payload(monkeypatch, name, relpath):
+@pytest.mark.parametrize(
+    "query_hint,settings",
+    [
+        ({"purpose": "document"}, {}),
+        ({}, {"purpose": "document"}),
+        ({}, {"context": {"purpose": "document"}}),
+    ],
+)
+def test_gemma_embedding_routing_and_document_payload(monkeypatch, name, relpath, query_hint, settings):
     module = _load_module(name, relpath)
     endpoint = MagicMock()
     response = MagicMock(predictions=[{"embedding": [0.5, 0.25]}])
@@ -210,7 +227,7 @@ def test_gemma_embedding_routing_and_document_payload(monkeypatch, name, relpath
         {"project_id": "p", "location": "us-central1", "psc_address": "10.0.0.1"},
     )
 
-    out = model.process({"text": "doc", "purpose": "document"}, {}, {})
+    out = model.process({"text": "doc", **query_hint}, settings, {})
 
     assert out == {"embedding": [0.5, 0.25]}
     module.vertex_client.init_aiplatform.assert_called_once_with(

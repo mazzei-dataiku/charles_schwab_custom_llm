@@ -1,14 +1,36 @@
+# Dataiku and repository-local state
 .journal
 .mainlock
 .wlock
 .ts
 .dss-meta
 .git
-*.pyc
-.coverage
-.htmlcov
+
+# Local tooling and private instructions/archives
 .DS_Store
 .idea
-AGENTS.md
-.pytest_cache/
 .codex/
+AGENTS.md
+CODEX_HANDOFF.md
+
+# Local Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Coverage outputs
+.coverage
+.coverage.*
+htmlcov/
+coverage.json
+coverage.xml
+
+# Local credentials and dependency-resolution reports
+.env
+.env.*
+.aws/
+service-account*.json
+dependency-reports/

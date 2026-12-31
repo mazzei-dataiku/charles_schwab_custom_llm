@@ -1,13 +1,11 @@
 import math
 import re
-import socket
 
 from google.api_core import exceptions as google_exceptions
 from requests import exceptions as requests_exceptions
 
 from vertexai_shared import client as vertex_client
 from vertexai_shared import gemini as vertex_gemini
-
 
 DEFAULT_TIMEOUT_SECONDS = 60
 DEFAULT_GEMINI_EMBEDDING_MODEL_ID = "text-embedding-005"
@@ -33,7 +31,9 @@ def get_text(query) -> str:
 
 
 def is_document_request(query, settings) -> bool:
-    for source in (settings, query):
+    """Accept document hints at the top level or in settings.context."""
+    context = settings.get("context") if isinstance(settings, dict) else None
+    for source in (settings, context, query):
         if not isinstance(source, dict):
             continue
         for key in ("purpose", "inputType", "input_type", "type"):
@@ -73,12 +73,14 @@ def validate_embedding_location(value, *, setting_name="embedding_location") -> 
 
 
 def validate_dimensions(value, *, required: bool = False):
-    if value is None or value == "":
+    if isinstance(value, bool):
+        raise TypeError("Invalid embedding setting: embedding_dimensions must be a non-negative integer; 0 uses the model default")
+    if value is None or (isinstance(value, str) and not value.strip()) or (isinstance(value, int) and value == 0):
         if required:
             raise TypeError("Missing embedding setting: embedding_dimensions")
         return None
-    if not isinstance(value, int) or value <= 0:
-        raise TypeError("Invalid embedding setting: embedding_dimensions must be a positive integer")
+    if not isinstance(value, int) or value < 0:
+        raise TypeError("Invalid embedding setting: embedding_dimensions must be a non-negative integer; 0 uses the model default")
     return int(value)
 
 
@@ -137,6 +139,7 @@ def invoke_gemini_embedding(
     output_dimensionality=None,
     timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
 ):
+    output_dimensionality = validate_dimensions(output_dimensionality)
     url = (
         f"https://{location}-aiplatform.googleapis.com/v1/"
         f"{_public_model_resource(project_id=project_id, location=location, model_id=model_id)}:predict"
@@ -202,9 +205,9 @@ def invoke_gemma_embedding(
             psc_address=psc_address,
             timeout=timeout_seconds,
         )
-    except (socket.timeout, TimeoutError, google_exceptions.DeadlineExceeded) as exc:
+    except (TimeoutError, requests_exceptions.Timeout, google_exceptions.DeadlineExceeded) as exc:
         raise TimeoutError("Vertex Gemma embedding request timed out") from exc
-    except google_exceptions.GoogleAPIError as exc:
+    except (google_exceptions.GoogleAPIError, requests_exceptions.RequestException) as exc:
         raise ConnectionError(f"Vertex Gemma embedding request failed: {exc}") from exc
     return parse_gemma_embedding_prediction(
         response.predictions,

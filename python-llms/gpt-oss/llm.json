@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "label": "Vertex AI GPT-OSS (20B / 120B)",
+    "description": "GPT-OSS text chat on a dedicated public Vertex AI endpoint. The endpoint selects 20B or 120B. Phase 1 supports completed-response streaming; tools and embeddings are unsupported.",
+    "icon": "fas fa-microchip"
+  },
+  "params": [
+    {
+      "name": "endpoint_id",
+      "label": "Vertex Endpoint ID",
+      "type": "STRING",
+      "description": "Dedicated public Vertex AI endpoint hosting GPT-OSS 20B or 120B. This is not the Dataiku model entry ID. PSC is unsupported in Phase 1.",
+      "mandatory": true
+    },
+    {
+      "name": "max_tokens",
+      "label": "Max output tokens",
+      "type": "INT",
+      "description": "Maximum generation token budget, including both reasoning and final answer generation.",
+      "defaultValue": 1024,
+      "mandatory": false
+    },
+    {
+      "name": "temperature",
+      "label": "Temperature",
+      "type": "DOUBLE",
+      "description": "Non-negative sampling temperature sent to the deployed model.",
+      "defaultValue": 0.0,
+      "mandatory": false
+    },
+    {
+      "name": "reasoning_effort",
+      "label": "Reasoning effort",
+      "type": "SELECT",
+      "description": "Select how much reasoning the model performs. Low is recommended for basic LLM Mesh workloads. Higher reasoning effort may increase latency and consume more of the configured output token budget, which includes both reasoning and final answer generation.",
+      "mandatory": false,
+      "defaultValue": "low",
+      "selectChoices": [
+        {
+          "value": "low",
+          "label": "Low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "high",
+          "label": "High"
+        }
+      ]
+    },
+    {
+      "name": "bypassPrefixCache",
+      "label": "Bypass prefix cache reuse",
+      "type": "BOOLEAN",
+      "defaultValue": true,
+      "mandatory": false,
+      "description": "Generate a unique cache salt for each inference request to prevent known GPT-OSS generation failures on affected vLLM deployments. Enabling this setting prevents prefix-cache reuse across requests and may increase inference latency. Disable it only when the serving deployment has been validated to work reliably with prefix caching."
+    }
+  ]
+}
