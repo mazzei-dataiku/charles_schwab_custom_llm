@@ -1,6 +1,6 @@
 # Dataiku Vertex AI LLM Plugin
 
-**Version:** 1.2.1  
+**Version:** 1.2.2  
 **Maintainer:** Stephen Mazzei, Dataiku  
 **Status:** Active development
 
