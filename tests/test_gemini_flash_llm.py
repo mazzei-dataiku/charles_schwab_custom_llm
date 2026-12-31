@@ -42,6 +42,50 @@ def test_set_config_allows_explicit_location_override(monkeypatch):
     assert llm._plugin_config["location"] == "europe-west4"
 
 
+@pytest.mark.parametrize("top_p_ui", [0.95, 0.1, 1.0])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_ui_only_top_p_preserves_saved_config_requests(mocker, top_p_ui, streaming):
+    module = _load_gemini_flash_module()
+    auth = mocker.patch.object(
+        module.vertex_auth, "build_credentials", return_value="creds"
+    )
+    mocker.patch.object(module.vertex_gemini, "get_bearer_token", return_value="token")
+    invoke = mocker.patch.object(
+        module.vertex_gemini,
+        "invoke_generate_content",
+        return_value={
+            "candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}
+            ],
+        },
+    )
+    query = {"messages": [{"role": "user", "content": "Example question"}]}
+
+    def run(**ui_settings):
+        auth.reset_mock()
+        invoke.reset_mock()
+        model = module.MyLLM()
+        model.set_config(
+            {
+                "max_output_tokens": 256,
+                "temperature": 0.4,
+                "location": "europe-west4",
+                "thought_signature_compat_mode": True,
+                **ui_settings,
+            },
+            {"project_id": "test-project", "location": "us-central1"},
+        )
+        result = (
+            list(model.process_stream(query, {}, {}))
+            if streaming
+            else model.process(query, {}, {})
+        )
+        return result, auth.call_args_list, invoke.call_args_list
+
+    saved_config_result = run()
+    assert run(top_p_ui=top_p_ui) == saved_config_result
+
+
 def test_process_builds_payload_and_returns_text(monkeypatch):
     module = _load_gemini_flash_module()
     llm = module.MyLLM()

@@ -28,6 +28,150 @@ def provider_module(name):
     return module
 
 
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        (
+            "gemini-flash",
+            [
+                ("model_id", "Model ID", "STRING", False, "gemini-3.8-flash"),
+                ("location", "Location", "STRING", False, "global"),
+                ("max_output_tokens", "Max output tokens", "INT", False, 1024),
+                ("temperature", "Temperature", "DOUBLE", False, 0.2),
+                ("top_p_ui", "Top-p", "DOUBLE", False, 0.95),
+                (
+                    "thought_signature_compat_mode",
+                    "Thought signature compatibility mode",
+                    "BOOLEAN",
+                    False,
+                    False,
+                ),
+                (
+                    "embedding_location",
+                    "Embedding location override",
+                    "STRING",
+                    False,
+                    None,
+                ),
+                (
+                    "embedding_model_id",
+                    "Embedding model ID",
+                    "STRING",
+                    False,
+                    "text-embedding-005",
+                ),
+                ("embedding_dimensions", "Embedding dimensions", "INT", False, 0),
+                (
+                    "embedding_timeout_seconds",
+                    "Embedding timeout seconds",
+                    "DOUBLE",
+                    False,
+                    60,
+                ),
+                (
+                    "embedding_query_task_type",
+                    "Embedding query task type",
+                    "STRING",
+                    False,
+                    "RETRIEVAL_QUERY",
+                ),
+                (
+                    "embedding_document_task_type",
+                    "Embedding document task type",
+                    "STRING",
+                    False,
+                    "RETRIEVAL_DOCUMENT",
+                ),
+            ],
+        ),
+        (
+            "gemma-4",
+            [
+                ("model_variant", "Model variant", "SELECT", True, "INSTRUCTION_TUNED"),
+                ("endpoint_type", "Endpoint type", "SELECT", True, "PRIVATE_PSC"),
+                ("endpoint_id", "Vertex Endpoint ID", "STRING", True, None),
+                ("max_tokens", "Max output tokens", "INT", False, 128),
+                ("temperature", "Temperature", "DOUBLE", False, 0.2),
+                ("topp", "Top-p", "DOUBLE", False, 0.95),
+                (
+                    "embedding_endpoint_type",
+                    "Embedding endpoint type",
+                    "SELECT",
+                    False,
+                    "PRIVATE_PSC",
+                ),
+                (
+                    "embedding_endpoint_id",
+                    "Embedding Vertex Endpoint ID",
+                    "STRING",
+                    False,
+                    None,
+                ),
+                ("embedding_dimensions", "Embedding dimensions", "INT", False, 0),
+                (
+                    "embedding_timeout_seconds",
+                    "Embedding timeout seconds",
+                    "DOUBLE",
+                    False,
+                    60,
+                ),
+            ],
+        ),
+        (
+            "gpt-oss",
+            [
+                ("endpoint_type_ui", "Endpoint type", "SELECT", False, "DEDICATED"),
+                ("endpoint_id", "Vertex Endpoint ID", "STRING", True, None),
+                ("max_tokens", "Max output tokens", "INT", False, 1024),
+                ("temperature", "Temperature", "DOUBLE", False, 0.0),
+                ("top_p_ui", "Top-p", "DOUBLE", False, 0.95),
+                ("reasoning_effort", "Reasoning effort", "SELECT", False, "low"),
+                (
+                    "bypassPrefixCache",
+                    "Bypass prefix cache reuse",
+                    "BOOLEAN",
+                    False,
+                    True,
+                ),
+            ],
+        ),
+    ],
+)
+def test_standardized_configuration_order_labels_types_and_defaults(name, expected):
+    params = descriptor(ROOT / "python-llms" / name / "llm.json")["params"]
+    assert [
+        (p["name"], p["label"], p["type"], p["mandatory"], p.get("defaultValue"))
+        for p in params
+    ] == expected
+    for param in params:
+        if param.get("defaultValue") is None:
+            assert "defaultValue" not in param
+
+
+def test_ui_only_fields_match_gemma_controls_and_explain_limitations():
+    fields = {
+        name: {
+            p["name"]: p
+            for p in descriptor(ROOT / "python-llms" / name / "llm.json")["params"]
+        }
+        for name in ("gemini-flash", "gemma-4", "gpt-oss")
+    }
+    gemma = fields["gemma-4"]
+    for name in ("gemini-flash", "gpt-oss"):
+        top_p = fields[name]["top_p_ui"]
+        # Compare every control attribute, including any future numeric constraints.
+        assert {k: v for k, v in top_p.items() if k not in ("name", "description")} == {
+            k: v for k, v in gemma["topp"].items() if k not in ("name", "description")
+        }
+        assert top_p["description"].startswith(gemma["topp"]["description"])
+        assert "not yet connected to the inference request" in top_p["description"]
+    endpoint = fields["gpt-oss"]["endpoint_type_ui"]
+    assert endpoint["selectChoices"] == gemma["endpoint_type"]["selectChoices"]
+    assert "PSC routing is not yet implemented" in endpoint["description"]
+    assert "regardless of this selection" in endpoint["description"]
+    assert "endpoint_type" not in fields["gpt-oss"]
+
+
 def test_provider_icons_and_embedding_descriptor_defaults():
     assert descriptor(ROOT / "plugin.json")["meta"]["icon"] == "fas fa-brain"
     expected = {

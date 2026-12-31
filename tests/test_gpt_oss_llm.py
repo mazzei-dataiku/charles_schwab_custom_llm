@@ -156,9 +156,11 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
     descriptor = json.loads((ROOT / "python-llms/gpt-oss/llm.json").read_text())
     fields = {p["name"]: p for p in descriptor["params"]}
     assert set(fields) == {
+        "endpoint_type_ui",
         "endpoint_id",
         "max_tokens",
         "temperature",
+        "top_p_ui",
         "reasoning_effort",
         "bypassPrefixCache",
     }
@@ -182,6 +184,57 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
         {"value": "medium", "label": "Medium"},
         {"value": "high", "label": "High"},
     ]
+
+
+@pytest.mark.parametrize("endpoint_type_ui", ["DEDICATED", "PRIVATE_PSC"])
+@pytest.mark.parametrize("top_p_ui", [0.95, 0.1, 1.0])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_ui_only_settings_preserve_saved_config_requests_and_routing(
+    provider, mocker, endpoint_type_ui, top_p_ui, streaming
+):
+    mocker.patch.object(gpt_oss.secrets, "token_urlsafe", return_value="fixed-test-salt")
+
+    def run(**ui_settings):
+        provider.init.reset_mock()
+        provider.endpoint_class.reset_mock()
+        provider.endpoint.predict.reset_mock()
+        configure(
+            provider,
+            max_tokens=256,
+            temperature=0.4,
+            reasoning_effort="high",
+            bypassPrefixCache=True,
+            **ui_settings,
+        )
+        result = (
+            list(provider.llm.process_stream(QUERY, {}, {}))
+            if streaming
+            else provider.llm.process(QUERY, {}, {})
+        )
+        provider.private.assert_not_called()
+        return (
+            result,
+            provider.init.call_args_list,
+            provider.endpoint_class.call_args_list,
+            provider.endpoint.predict.call_args_list,
+        )
+
+    saved_config_result = run()
+    assert (
+        run(endpoint_type_ui=endpoint_type_ui, top_p_ui=top_p_ui) == saved_config_result
+    )
+
+
+@pytest.mark.parametrize("endpoint_type_ui", ["DEDICATED", "PRIVATE_PSC"])
+def test_ui_endpoint_selection_preserves_existing_endpoint_validation(
+    provider, endpoint_type_ui
+):
+    with pytest.raises(TypeError, match="requires a dedicated public endpoint"):
+        configure(
+            provider, endpoint_type="PRIVATE_PSC", endpoint_type_ui=endpoint_type_ui
+        )
+    provider.init.assert_not_called()
+    provider.endpoint_class.assert_not_called()
 
 
 @pytest.mark.parametrize(
