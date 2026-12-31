@@ -1,8 +1,8 @@
 # Dataiku Vertex AI LLM Plugin
 
-**Version:** 1.2.2  
+**Version:** 1.3.1<br>
 **Maintainer:** Stephen Mazzei, Dataiku  
-**Status:** Active development
+**Status:** v1.3.1 release prepared for review and distribution
 
 A custom Charles Schwab LLM Mesh plugin that connects Dataiku DSS to Google Cloud Vertex AI. It provides access to Gemini Flash, Gemma 4, and legacy Gemma models through a unified integration.
 
@@ -11,6 +11,12 @@ dedicated public Vertex AI endpoint. It supports text chat, conversation history
 usage/finish metadata, and completed-response streaming. Tools, embeddings, PSC,
 and Cobuild-specific features are unsupported for this provider; see the
 [GPT-OSS guide](docs/gpt-oss.md) for setup and validation limits.
+
+GPT-OSS defaults to low reasoning effort and enabled prefix-cache bypass; the
+latter can be disabled on validated serving deployments. Embedding dimensions
+default to native output (`0`), with regional location inheritance and an optional
+Gemini override. See [v1.3.1 release notes](docs/changelog.md#131) and the
+[validation record](docs/COMPATIBILITY.md#v131-release-validation).
 
 The plugin supports chat completions, multi-turn conversations, tool and function calling, text embeddings, token usage reporting, finish-reason handling, and completed-response streaming for LLM Mesh, Agents, and Cobuild workflows. Available capabilities depend on the selected provider and deployed model.
 

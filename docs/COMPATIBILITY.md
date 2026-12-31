@@ -1,14 +1,49 @@
-# Shared DSS 14 and DSS 15 implementation
+# Compatibility and validation
 
 [Project README](../README.md) · [Development workflow](development.md)
 
-## Scope and status
+## v1.3.1 release validation
+
+The current plugin version is **1.3.1**, maintained on `v15-patch`. This release
+finalization changes metadata and documentation only; the previously validated
+runtime code and tests are preserved.
+
+| Check | Release result |
+| --- | --- |
+| Full pytest suite | 487 passed, including 36 configuration/UI regressions |
+| Python / Vertex SDK baseline | Python 3.13.1 / google-cloud-aiplatform 1.165.1 |
+| Real SDK imports, interpreter, and API signatures | PASS (offline) |
+| Dependency consistency (`pip check`) | PASS |
+| Whitespace checks | PASS |
+| Whole-repository Ruff | 14 existing findings; no new findings |
+| Shared-code/scripts mypy | Nine existing errors in three files; no new errors |
+| Four provider entrypoints checked independently | PASS |
+
+The user reports successful live DSS validation for the pre-release baseline,
+including resolution of the reproduced GPT-OSS few-shot/JSON generation failure
+with the documented workaround. No live calls were made during release
+finalization. Exact DSS patch versions, runtime packages, full scenario logs,
+and a complete DSS 14/15/provider/deployment matrix were not supplied. The report
+does not establish untested runtime parity, every embedding backend, or Cobuild
+support for GPT-OSS. Preserve the scope of that evidence when distributing the
+plugin; repeat the [target-environment checks](#live-dss-validation-requirements)
+for deployments not covered by recorded results.
+
+Current behavior and limits are in [GPT-OSS](gpt-oss.md),
+[embeddings](embeddings.md), and [known issues](known-issues.md). The coverage
+percentages and smaller suite counts below are historical consolidation evidence,
+not newly measured release coverage.
+
+## Historical shared DSS 14/15 consolidation
+
+The remainder records the earlier consolidation baseline and its validation
+status at that time. It does not describe the current release version or suite.
 
 The maintained development branch is `v15-patch`. This work starts at
 `b7934d64c28c120580afcb1f1f8479c8d78cd676` and restores useful embedding handling
 from `v14-patch` at `e691df01817b0d5bc7a7eae85ca54caf7b3a8d77` without merging
-branches or replacing the V15 provider implementations. Plugin metadata remains
-at version 1.2.0; no release version is assigned by this work.
+branches or replacing the V15 provider implementations. Plugin metadata was
+at version 1.2.0; that historical work assigned no new release version.
 
 | Environment | Evidence | Status |
 | --- | --- | --- |

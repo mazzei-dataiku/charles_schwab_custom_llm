@@ -2,9 +2,10 @@
 
 [Project README](../README.md)
 
-These steps describe setup requirements. Live DSS 14 and DSS 15 validation
-remains pending; follow the [compatibility checklist](COMPATIBILITY.md#live-dss-validation-requirements)
-before customer deployment. For local Python setup, see the
+These steps apply to plugin **1.3.1**. Successful live DSS validation has been
+reported by the user; see the [release evidence and scope](COMPATIBILITY.md#v131-release-validation).
+Follow the [compatibility checklist](COMPATIBILITY.md#live-dss-validation-requirements)
+for additional target deployments. For local Python setup, see the
 [development guide](development.md).
 
 ## Requirements
@@ -16,7 +17,8 @@ before customer deployment. For local Python setup, see the
 - Appropriate permissions to install and configure plugins
 
 A previous revision was reported to work with Cobuild on **Dataiku DSS 14.7.3**.
-The current shared implementation still requires live validation on both DSS versions.
+That historical test is separate from the current user-reported release validation;
+a complete DSS 14/15 matrix is not established by either report.
 
 ### Google Cloud
 
@@ -43,6 +45,17 @@ Refer to the plugin's code environment configuration for the exact Python versio
 7. Test a basic completion request before enabling advanced workflows.
 
 Configuration options depend on the model implementation.
+
+For GPT-OSS, use a dedicated public endpoint and credentials that can read its
+metadata and invoke predictions. Defaults are 1024 output tokens, temperature
+0.0, low reasoning effort, and enabled **Bypass prefix cache reuse**. Existing
+connections inherit the new defaults when fields are absent; explicit false for
+cache bypass is retained. See [GPT-OSS configuration](gpt-oss.md).
+
+Embedding dimensions default to `0` (native output). Gemini embedding location
+inherits the plugin region unless an explicit override is saved; blank and null
+also inherit. A regional override is necessary if the plugin location is `global`.
+Gemma embeddings use the plugin region. See [embedding guidance](embeddings.md).
 
 Use separate DSS model entries with unique IDs for `Chat completion` and
 `Text embedding`; these entries can share a connection. The entry ID identifies

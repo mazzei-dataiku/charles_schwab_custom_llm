@@ -2,14 +2,11 @@
 
 [Project README](../README.md) · [Compatibility and validation](COMPATIBILITY.md)
 
-These issues were carried forward from the private development handoff and
-checked against the current source during documentation review on 2026-12-30.
-Source observations below describe implementation behavior; their exact effect
-in a deployed model or DSS workflow still needs targeted validation. No provider
-fixes or new regression tests were implemented during this documentation work.
-
-The existing 233-test local result does not establish coverage of these missing
-scenarios. Priorities below guide separately approved follow-up work.
+These provider issues remain open in **1.3.1**; release preparation does not
+change their implementation. Successful user-reported live validation and the
+487-test local suite do not establish coverage of every scenario below. See
+[release evidence](COMPATIBILITY.md#v131-release-validation) for scope. Priorities
+guide separately scoped follow-up work.
 
 ## Provider correctness and error privacy
 
@@ -46,9 +43,6 @@ Gemini tool-result grouping, ordering and validation regressions.
 
 ## Configuration and deployment questions
 
-- Embedding configuration cleanup now treats missing/null/blank Gemini embedding
-  locations as inherited plugin locations and rejects Boolean dimensions. Local
-  regressions cover these cases; actual DSS form serialization remains unverified.
 - Gemma descriptors require the chat `endpoint_id` in the shared form, while
   embedding initialization requires `embedding_endpoint_id`. Check genuinely
   embedding-only configuration and capability-aware form behavior in both DSS

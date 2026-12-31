@@ -44,12 +44,12 @@ external I/O. No running Dataiku instance or Google credentials are needed.
 Unexpected socket connections and ADC discovery fail tests. Coverage/cache
 outputs and the local environment are ignored by Git.
 
-The [compatibility report](COMPATIBILITY.md#regression-coverage-and-results) is
-the current local validation record. It includes coverage, the existing Ruff/mypy
-findings and their disposition, and focused embedding-test commands. Those
-static checks currently return nonzero; no suppressions or skipped/expected-fail
-tests were introduced to make them pass. The earlier dependency and PSC reports
-are explicitly historical.
+The [v1.3.1 compatibility report](COMPATIBILITY.md#v131-release-validation) is
+the current local validation record. The consolidation coverage percentages,
+dependency snapshots, and PSC reports are historical. Whole-repository Ruff and
+shared-code mypy still return nonzero for 14 and nine existing diagnostics,
+respectively. Release preparation does not change checker configuration or
+silence those findings.
 
 ## Runtime parity and integration testing
 

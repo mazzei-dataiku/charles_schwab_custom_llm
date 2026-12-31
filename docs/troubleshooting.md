@@ -32,7 +32,7 @@ A previous Cobuild test encountered `MAX_TOKENS` with a 1,024-token output limit
 An error similar to:
 
 ```text
-Unsupported JSON schema keyword 'maxItems'
+Unsupported JSON schema keyword 'oneOf'
 ```
 
 indicates that a Dataiku tool declaration contains a schema keyword not accepted by the plugin's current schema conversion logic.
@@ -40,6 +40,9 @@ indicates that a Dataiku tool declaration contains a schema keyword not accepted
 Inspect the schema path reported by the exception.
 
 Verify compatibility with the target Vertex AI API before modifying the normalizer.
+The current Gemini normalizer already omits selected validation constraints such
+as `maxItems` and translates scalar `const` to `enum`; older instructions to
+remove those constraints manually are obsolete.
 
 ### Authentication Failures
 

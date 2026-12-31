@@ -7,8 +7,9 @@ status and remaining DSS checks are in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 The Gemini Flash, Gemma 4, and Gemma legacy connectors expose a `MyEmbeddingModel`
 class inheriting Dataiku's `BaseEmbeddingModel`, alongside the chat `MyLLM` class.
-Discovery and invocation by the actual DSS 14 and DSS 15 runtimes remain unverified;
-local tests use DSS base-class doubles.
+Local tests use DSS base-class doubles. The user reports successful live DSS
+validation for the release baseline; the exact runtime/provider matrix remains
+unspecified. See the [v1.3.1 validation scope](COMPATIBILITY.md#v131-release-validation).
 
 Chat and embedding configuration are intentionally separate. A chat model ID or Gemma chat deployment is not assumed to support embeddings.
 

@@ -1,4 +1,4 @@
-# GPT-OSS Phase 1
+# GPT-OSS configuration — plugin v1.3.1
 
 [Project README](../README.md)
 
@@ -89,9 +89,11 @@ dedicated GPT-OSS provider is the backend boundary. JSON answer text is preserve
 but tools, enforced structured-output modes, and Cobuild-specific integration
 remain unsupported. Compatible Agent workflows use the same text-chat path.
 
-Retest the original [Prompt Studio prompt-engineering tutorial](https://knowledge.dataiku.com/latest/genai/text-processing/tutorial-prompt-engineering.html)
-with the same prompts and examples on the affected deployment. No successful live
-execution of this updated revision is claimed.
+The user reports successful live DSS validation and resolution of the reproduced
+few-shot/JSON generation failure. This is a targeted workaround, not a universal
+serving-container fix or enforced JSON-output capability. For additional deployments,
+retest the original [Prompt Studio prompt-engineering tutorial](https://knowledge.dataiku.com/latest/genai/text-processing/tutorial-prompt-engineering.html)
+with the same prompts and examples. See the [release evidence and limits](COMPATIBILITY.md#v131-release-validation).
 
 Each request contains one `instances` entry with
 `@requestFormat: "chatCompletions"`, ordered `messages`, `max_tokens`,
@@ -202,8 +204,9 @@ ending with `length` may still be truncated; check JSON validity before using
 it downstream. The provider does not validate or enforce structured JSON output.
 No raw reasoning or provider response body is included in the error.
 
-No live compatibility claim is made for this updated revision on DSS 14 or DSS
-15. Before deployment, validate discovery/configuration, ADC/service-account refresh, multi-turn text
+User-reported successful live validation is recorded in the release compatibility
+report; no live calls were made during release finalization. Before additional
+deployments, validate discovery/configuration, ADC/service-account refresh, multi-turn text
 chat, usage, length termination, and completed-response streaming on both target
 DSS versions and both model endpoints. Existing Gemini/Gemma and embedding
 workflows retain their own validation requirements in

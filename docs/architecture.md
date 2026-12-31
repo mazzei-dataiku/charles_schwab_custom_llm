@@ -61,7 +61,8 @@ The architecture separates model-specific implementations from reusable Vertex A
 
 Each provider directory contains `llm.py` and `llm.json`. Gemini and Gemma
 entrypoints expose chat and embedding classes; GPT-OSS Phase 1 exposes chat only.
-[Embedding discovery](embeddings.md) remains subject to actual DSS validation.
+[Embedding validation scope](embeddings.md) and user-reported release evidence
+are recorded in the [compatibility report](COMPATIBILITY.md#v131-release-validation).
 All source paths in these guides are relative to the
 repository root unless expressed as Markdown links.
 

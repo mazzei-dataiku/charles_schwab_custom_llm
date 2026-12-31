@@ -2,9 +2,10 @@
 
 [Project README](../README.md) · [Installation and authentication](setup.md)
 
-Use one reviewed plugin revision for DSS 14 and DSS 15. Record the commit and
-environment-specific validation results; the current shared implementation still
-requires the [live DSS checks](COMPATIBILITY.md#live-dss-validation-requirements).
+Use one reviewed **1.3.1** plugin revision for DSS 14 and DSS 15. Record the commit
+and environment-specific results. See the [release validation record](COMPATIBILITY.md#v131-release-validation)
+for user-reported live evidence and the [target-runtime checklist](COMPATIBILITY.md#live-dss-validation-requirements)
+for deployments not yet covered.
 
 ## Prepare an identifiable artifact
 
