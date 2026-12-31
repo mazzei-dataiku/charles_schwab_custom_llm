@@ -2,6 +2,23 @@
 
 [Project README](../README.md)
 
+## Top-p configuration
+
+The optional **Top-p** field (`top_p`) maps to `generationConfig.topP` for
+completion and completed-response streaming requests. Accept numeric values
+from 0 through 1 inclusive; zero is preserved. Blank, null, or absent values omit
+the field and preserve provider defaults. The old `top_p_ui` field stays ignored;
+re-enter a desired value in the new field to opt in. Saved model configuration
+controls generation; request-level sampling overrides remain unsupported.
+
+Top-p controls nucleus sampling and interacts with Temperature. Google's current
+documentation says Gemini 3.6 Flash and later ignore custom sampling parameters,
+including the preserved `gemini-3.8-flash` default. The REST field mapping does
+not establish an effective control on those models. See
+[sampling constraints, evidence, default history, and the manual checklist](configuration.md)
+before interpreting a sampling test. Authentication, model routing, thought
+compatibility, and embeddings retain their existing behavior.
+
 This guide describes implemented behavior and preserves the historical Cobuild
 workflow. The [compatibility report](COMPATIBILITY.md) is the current validation
 record; historical results do not validate the current revision on live DSS.

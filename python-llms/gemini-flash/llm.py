@@ -26,6 +26,8 @@ class MyLLM(BaseLLM):
 
         max_output_tokens = _get_with_default("max_output_tokens", 1024)
         temperature = _get_with_default("temperature", 0.2)
+        # The old visual-only top_p_ui key stays ignored, including persisted 0.95.
+        top_p = vertex_gemini.validate_top_p(_get_with_default("top_p", None))
         thought_signature_compat_mode = _get_with_default(
             "thought_signature_compat_mode", False
         )
@@ -53,6 +55,7 @@ class MyLLM(BaseLLM):
         self._config = dict(config or {})
         self._config["max_output_tokens"] = int(max_output_tokens)
         self._config["temperature"] = float(temperature)
+        self._config["top_p"] = top_p
         self._config["model_id"] = (self._config.get("model_id") or "gemini-3.8-flash").strip()
         self._config["thought_signature_compat_mode"] = bool(
             thought_signature_compat_mode
@@ -88,6 +91,7 @@ class MyLLM(BaseLLM):
         payload["generationConfig"] = vertex_gemini.build_generation_config(
             max_output_tokens=self._config["max_output_tokens"],
             temperature=self._config["temperature"],
+            top_p=self._config["top_p"],
         )
 
         return payload

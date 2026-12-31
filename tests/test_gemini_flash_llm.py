@@ -1,8 +1,10 @@
 import importlib.util
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 
 def _load_gemini_flash_module():
@@ -40,6 +42,174 @@ def test_set_config_allows_explicit_location_override(monkeypatch):
         plugin_config={"project_id": "p", "location": "us-central1"},
     )
     assert llm._plugin_config["location"] == "europe-west4"
+
+
+@pytest.fixture
+def gemini_transport(mocker):
+    module = _load_gemini_flash_module()
+    auth = mocker.patch.object(
+        module.vertex_auth, "build_credentials", return_value="creds"
+    )
+    mocker.patch.object(
+        module.vertex_gemini, "get_bearer_token", return_value="unit-test-token"
+    )
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps(
+        {
+            "candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}
+            ],
+            "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 5},
+        }
+    ).encode()
+    send = mocker.patch.object(
+        requests.Session, "send", autospec=True, return_value=response
+    )
+    return module, auth, send
+
+
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        {},
+        {"top_p": None},
+        {"top_p": ""},
+        {"top_p": "  "},
+        {"top_p": 0},
+        {"top_p": 0.95},
+        {"top_p": 1},
+    ],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+def test_top_p_reaches_gemini_http_request_with_model_config_precedence(
+    gemini_transport, configuration, streaming
+):
+    module, auth, send = gemini_transport
+    model = module.MyLLM()
+    model.set_config(
+        {
+            "model_id": "gemini-2.5-flash",
+            "max_output_tokens": 256,
+            "temperature": 0.2,
+            "location": "europe-west4",
+            "top_p_ui": 0.95,
+            **configuration,
+        },
+        {"project_id": "test-project", "location": "us-central1"},
+    )
+    # Sampling overrides have never been supported by these entrypoints.
+    query = {
+        "messages": [{"role": "user", "content": "example"}],
+        "topP": 0.4,
+        "top_p": 0.4,
+    }
+    settings = {"topP": 0.3, "top_p": 0.3, "temperature": 1.5}
+    if streaming:
+        result = list(model.process_stream(query, settings, {}))
+        assert result == [
+            {"chunk": {"text": "ok"}},
+            {
+                "footer": {
+                    "promptTokens": 3,
+                    "completionTokens": 5,
+                    "finishReason": "stop",
+                }
+            },
+        ]
+    else:
+        assert model.process(query, settings, {})["text"] == "ok"
+    send.assert_called_once()
+    _, request = send.call_args.args
+    assert (
+        request.url
+        == "https://europe-west4-aiplatform.googleapis.com/v1/projects/test-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash:generateContent"
+    )
+    assert request.headers["Authorization"] == "Bearer unit-test-token"
+    expected = {"maxOutputTokens": 256, "temperature": 0.2}
+    if configuration.get("top_p") is not None and configuration["top_p"] not in (
+        "",
+        "  ",
+    ):
+        expected["topP"] = float(configuration["top_p"])
+    body = json.loads(request.body)
+    assert body["generationConfig"] == expected
+    assert body["contents"] == [{"role": "user", "parts": [{"text": "example"}]}]
+    assert send.call_args.kwargs["timeout"] == 60
+    auth.assert_called_once_with(
+        {"project_id": "test-project", "location": "europe-west4"}
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        False,
+        -0.01,
+        1.01,
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        "0.95",
+        "PRIVATE_MARKER",
+        [],
+        {},
+    ],
+)
+def test_invalid_top_p_is_rejected_before_gemini_auth(gemini_transport, value):
+    module, auth, send = gemini_transport
+    with pytest.raises(TypeError, match="top_p must be a finite number") as error:
+        module.MyLLM().set_config(
+            {"top_p": value}, {"project_id": "p", "location": "us-central1"}
+        )
+    assert "PRIVATE_MARKER" not in str(error.value)
+    auth.assert_not_called()
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("top_p_ui", [0.95, 0.1, 1.0])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_legacy_top_p_ui_preserves_saved_config_requests(mocker, top_p_ui, streaming):
+    module = _load_gemini_flash_module()
+    auth = mocker.patch.object(
+        module.vertex_auth, "build_credentials", return_value="creds"
+    )
+    mocker.patch.object(module.vertex_gemini, "get_bearer_token", return_value="token")
+    invoke = mocker.patch.object(
+        module.vertex_gemini,
+        "invoke_generate_content",
+        return_value={
+            "candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}
+            ],
+        },
+    )
+    query = {"messages": [{"role": "user", "content": "Example question"}]}
+
+    def run(**ui_settings):
+        auth.reset_mock()
+        invoke.reset_mock()
+        model = module.MyLLM()
+        model.set_config(
+            {
+                "max_output_tokens": 256,
+                "temperature": 0.4,
+                "location": "europe-west4",
+                "thought_signature_compat_mode": True,
+                **ui_settings,
+            },
+            {"project_id": "test-project", "location": "us-central1"},
+        )
+        result = (
+            list(model.process_stream(query, {}, {}))
+            if streaming
+            else model.process(query, {}, {})
+        )
+        return result, auth.call_args_list, invoke.call_args_list
+
+    saved_config_result = run()
+    assert run(top_p_ui=top_p_ui) == saved_config_result
 
 
 def test_process_builds_payload_and_returns_text(monkeypatch):
