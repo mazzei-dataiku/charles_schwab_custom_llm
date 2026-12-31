@@ -2,7 +2,7 @@
   "meta": {
     "label": "Vertex AI GPT-OSS (20B / 120B)",
     "description": "GPT-OSS text chat on a dedicated public Vertex AI endpoint. The endpoint selects 20B or 120B. Phase 1 supports completed-response streaming; tools and embeddings are unsupported.",
-    "icon": "fas fa-brain"
+    "icon": "fas fa-microchip"
   },
   "params": [
     {

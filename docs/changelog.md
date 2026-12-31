@@ -5,6 +5,18 @@
 These entries preserve the project release history. The current shared
 implementation still requires [live DSS validation](COMPATIBILITY.md).
 
+## Unreleased — Configuration and UI cleanup
+
+- Changed the GPT-OSS model icon to `fas fa-microchip`; plugin and other model
+  icons are unchanged. GPT-OSS prefix-cache behavior is unchanged.
+- Defaulted optional embedding dimensions to `0` for native dimensions. Missing,
+  null, and blank values also use native dimensions; negative/non-integer values
+  and booleans are rejected. Gemini omits native dimension selection from its
+  request; Gemma retains expected-length validation for positive settings.
+- Clarified Gemini embedding location as an optional regional override, retaining
+  existing explicit values and inheriting the plugin region for blank values.
+  No plugin version change or live DSS/cloud validation is claimed.
+
 ## Unreleased — GPT-OSS configurable prefix-cache workaround
 
 - Added the GPT-OSS-only **Bypass prefix cache reuse** Boolean connection setting

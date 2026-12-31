@@ -20,7 +20,6 @@ scenarios. Priorities below guide separately approved follow-up work.
 | P1 | Legacy Gemma history: `process()` formats only the first message's content and supplies an empty system prompt. | Test system-plus-user and multi-turn requests where the current user message occurs later; agree the supported history contract before changing it. |
 | P1 | Error privacy: Gemini HTTP errors include provider response text; Gemma embedding errors include the underlying exception text. Gemini entrypoints log caught exception tracebacks. | Exercise representative failures with synthetic sensitive markers; inspect user-visible errors and logs before claiming those paths are scrubbed. |
 | P2 | Gemma 4 sampling: `temperature` and `topp` are validated/stored but not sent by the current base/chat instance builders. Legacy Gemma does send sampling fields. | Assert serving payloads for both variants and verify the actual container's accepted parameter names. |
-| P2 | Embedding dimensions: `validate_dimensions` accepts `True` as integer 1. Vector-coordinate validation separately rejects booleans. | Add a focused configuration regression and review the exception contract in a separately approved correction. |
 
 Relevant source: [Gemma 4 entrypoint](../python-llms/gemma-4/llm.py),
 [legacy entrypoint](../python-llms/gemma-legacy/llm.py),
@@ -47,9 +46,9 @@ Gemini tool-result grouping, ordering and validation regressions.
 
 ## Configuration and deployment questions
 
-- A missing or `None` Gemini embedding location falls back to the plugin
-  location, but an explicit empty string is rejected. Verify what the actual DSS
-  form serializes when an optional field is left blank.
+- Embedding configuration cleanup now treats missing/null/blank Gemini embedding
+  locations as inherited plugin locations and rejects Boolean dimensions. Local
+  regressions cover these cases; actual DSS form serialization remains unverified.
 - Gemma descriptors require the chat `endpoint_id` in the shared form, while
   embedding initialization requires `embedding_endpoint_id`. Check genuinely
   embedding-only configuration and capability-aware form behavior in both DSS

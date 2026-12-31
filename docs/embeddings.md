@@ -25,8 +25,8 @@ The Gemini backend uses the Google-managed Vertex text embedding contract verifi
 ### Gemini Flash Embedding Configuration
 
 - `embedding_model_id`: Google-managed embedding publisher model ID, default `text-embedding-005`.
-- `embedding_location`: Regional Vertex AI location for embedding inference; defaults to the plugin-level location. `global` is not supported for this embedding backend.
-- `embedding_dimensions`: Optional requested output dimensionality.
+- `embedding_location`: Optional regional override. Missing, null, empty, or whitespace-only values inherit the plugin-level location. Existing explicit overrides remain supported because Gemini chat can use `global` while embeddings require a region. Inherited or explicit `global` remains unsupported for this embedding backend.
+- `embedding_dimensions`: Defaults to `0` for the model's native dimensions. Missing, null, or blank values have the same meaning and omit `outputDimensionality` from requests. Positive integers request an explicit dimensionality where supported by the selected model; unsupported sizes may be rejected by Vertex AI.
 - `embedding_timeout_seconds`: Request timeout, default `60`.
 - `embedding_query_task_type`: Query task type, default `RETRIEVAL_QUERY`.
 - `embedding_document_task_type`: Document task type, default `RETRIEVAL_DOCUMENT`.
@@ -35,7 +35,7 @@ The Gemini backend uses the Google-managed Vertex text embedding contract verifi
 
 - `embedding_endpoint_id`: Vertex endpoint ID for a deployed embedding model; required when invoking embeddings.
 - `embedding_endpoint_type`: `PRIVATE_PSC` or `DEDICATED`, separate from the chat endpoint type.
-- `embedding_dimensions`: Optional expected vector length; mismatched responses are rejected.
+- `embedding_dimensions`: Defaults to `0` for native output without a length check. Missing, null, and blank values behave the same. Positive integers retain the existing expected-length validation; mismatches are rejected. The deployed endpoint contract does not support a verified output-dimension selection parameter, so none is added to Gemma requests.
 - `embedding_timeout_seconds`: Request timeout, default `60`.
 
 Embedding requests must provide a non-empty `text` value. Query embeddings use
@@ -46,6 +46,12 @@ without case sensitivity and with surrounding whitespace removed. Any recognized
 document hint selects document behavior, including when another source says
 `query`. Missing or malformed context is ignored. This preserves existing
 top-level behavior while restoring the nested context handling from `v14-patch`.
+
+Negative dimensions, booleans, fractional values, and numeric strings are rejected.
+Existing positive integer dimension settings retain their behavior. Gemma endpoint
+construction and authentication continue to inherit the plugin-level region;
+no duplicate embedding location setting is added to those providers. Actual DSS
+form behavior and deployed-model dimension support still require live validation.
 
 For PSC transport behavior, timeout scope, TLS handling, and regression evidence,
 see the [PSC timeout investigation](PSC_TIMEOUT.md).

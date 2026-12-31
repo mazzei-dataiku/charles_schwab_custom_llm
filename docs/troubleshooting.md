@@ -78,9 +78,10 @@ succeeded after correcting and reselecting that configuration, but the exact
 cause was not proven; see the [historical evidence](embedding-validation-history.md#configuration-lesson).
 Do not rewrite source data solely on the basis of this message.
 
-Leave optional dimensions empty rather than setting them to zero. Confirm a
+Use `0` (the default) or leave optional dimensions empty for native dimensions. Confirm a
 regional embedding location and a vector-producing backend separately from chat.
-If a form saves an empty optional location rather than omitting it, check the
-[configuration questions](known-issues.md#configuration-and-deployment-questions).
+Gemini's optional embedding location override inherits the plugin location when
+missing, null, or blank. Set an explicit regional override when the plugin location
+is `global`; existing explicit regional overrides are retained.
 The plugin code environment and the RAG recipe/retrieval environment are separate;
 an internal recipe's Python version does not identify the plugin's interpreter.

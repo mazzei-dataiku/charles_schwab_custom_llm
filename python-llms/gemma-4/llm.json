@@ -101,7 +101,8 @@
       "name": "embedding_dimensions",
       "label": "Embedding dimensions",
       "type": "INT",
-      "description": "Optional expected embedding vector length. Responses with a different length are rejected.",
+      "description": "Expected embedding vector length. Use 0 for the model's native dimensions without a length check. Positive values validate the returned length; they do not resize the deployed model's output.",
+      "defaultValue": 0,
       "mandatory": false
     },
     {

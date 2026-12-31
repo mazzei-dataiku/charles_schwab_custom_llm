@@ -73,12 +73,14 @@ def validate_embedding_location(value, *, setting_name="embedding_location") -> 
 
 
 def validate_dimensions(value, *, required: bool = False):
-    if value is None or value == "":
+    if isinstance(value, bool):
+        raise TypeError("Invalid embedding setting: embedding_dimensions must be a non-negative integer; 0 uses the model default")
+    if value is None or (isinstance(value, str) and not value.strip()) or (isinstance(value, int) and value == 0):
         if required:
             raise TypeError("Missing embedding setting: embedding_dimensions")
         return None
-    if not isinstance(value, int) or value <= 0:
-        raise TypeError("Invalid embedding setting: embedding_dimensions must be a positive integer")
+    if not isinstance(value, int) or value < 0:
+        raise TypeError("Invalid embedding setting: embedding_dimensions must be a non-negative integer; 0 uses the model default")
     return int(value)
 
 
@@ -137,6 +139,7 @@ def invoke_gemini_embedding(
     output_dimensionality=None,
     timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
 ):
+    output_dimensionality = validate_dimensions(output_dimensionality)
     url = (
         f"https://{location}-aiplatform.googleapis.com/v1/"
         f"{_public_model_resource(project_id=project_id, location=location, model_id=model_id)}:predict"
