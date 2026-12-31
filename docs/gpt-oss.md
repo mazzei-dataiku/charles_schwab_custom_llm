@@ -94,9 +94,20 @@ visual-only iteration now activates PSC and requires valid PSC configuration.
 Existing Dedicated connections need no changes.
 
 The field order remains Endpoint type, Vertex Endpoint ID, Max output tokens,
-Temperature, Top-p, Reasoning effort, Bypass prefix cache reuse. **Top-p remains
-UI-only** (`top_p_ui`, default 0.95) and does not affect inference on either route.
-All generation defaults and model identifiers remain unchanged.
+Temperature, Top-p, Reasoning effort, Bypass prefix cache reuse. **Top-p is optional**
+(`top_p`, no default), with numeric values greater than 0 and at most 1. Blank,
+null, or absent values omit `instances[0].top_p` on both routes, preserving the
+serving default. Explicit values are validated and forwarded with the other
+GPT-OSS chat fields. The old `top_p_ui` key remains ignored to avoid activating
+persisted visual-only defaults. Re-enter a desired value in the new field to opt in.
+
+Top-p controls nucleus sampling and interacts with Temperature. vLLM uses greedy
+sampling at the preserved Temperature default of 0; a positive Temperature and
+compatible serving container are needed to assess nucleus-sampling effects.
+Saved model settings control generation; request-level sampling overrides remain
+unsupported. See [constraints, serving-interface evidence, migration, and the
+manual checklist](configuration.md). Other generation defaults and model
+identifiers remain unchanged. Live PSC validation remains outstanding.
 
 ## Supported contract
 
@@ -237,9 +248,9 @@ Successful completions and footers retain token counts and finish reasons.
 PSC regression tests exercise real SDK endpoint construction, Google Auth, and
 Requests serialization with metadata and HTTP calls mocked. They check routing,
 TLS verification/CA bundles, timeouts, authentication refresh with fresh salts,
-both cache-bypass values, unchanged multi-turn/JSON text requests, Top-p
-inactivity, token/finish metadata, budget exhaustion, and private errors without
-public-route fallback. Existing Gemma and Gemini tests remain part of the full
+both cache-bypass values, multi-turn/JSON text requests, legacy Top-p key
+inactivity, explicit Top-p forwarding, token/finish metadata, budget exhaustion,
+and private errors without public-route fallback. Existing Gemma and Gemini tests remain part of the full
 suite. These checks do not establish live DSS discovery, network connectivity,
 certificate trust, or deployed GPT-OSS container compatibility.
 

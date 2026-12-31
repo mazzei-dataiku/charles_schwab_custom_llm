@@ -1,6 +1,6 @@
 {
   "meta": {
-    "label": "Gemma 4",
+    "label": "Vertex AI Gemma 4",
     "description": "Gemma 4 models on Vertex AI Model Garden using dedicated or private PSC endpoints.",
     "icon": "fas fa-magic"
   },

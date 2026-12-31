@@ -164,7 +164,7 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
         "endpoint_id",
         "max_tokens",
         "temperature",
-        "top_p_ui",
+        "top_p",
         "reasoning_effort",
         "bypassPrefixCache",
     }
@@ -192,7 +192,7 @@ def test_descriptor_defaults_match_sent_generation_settings(provider):
 
 @pytest.mark.parametrize("top_p_ui", [0.95, 0.1, 1.0])
 @pytest.mark.parametrize("streaming", [False, True])
-def test_ui_only_top_p_preserves_saved_config_requests_and_dedicated_routing(
+def test_legacy_top_p_ui_preserves_saved_config_requests_and_dedicated_routing(
     provider, mocker, top_p_ui, streaming
 ):
     mocker.patch.object(gpt_oss.secrets, "token_urlsafe", return_value="fixed-test-salt")
@@ -538,6 +538,114 @@ def configure_transport(transport, **settings):
 
 
 @pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        {},
+        {"top_p": None},
+        {"top_p": ""},
+        {"top_p": "  "},
+        {"top_p": 0.0001},
+        {"top_p": 0.95},
+        {"top_p": 1},
+    ],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+def test_top_p_reaches_both_routes_with_model_config_precedence(
+    sdk_transport, endpoint_id, configuration, streaming
+):
+    transport = sdk_transport
+    configure_transport(
+        transport,
+        endpoint_id=endpoint_id,
+        max_tokens=512,
+        temperature=0.4,
+        reasoning_effort="high",
+        top_p_ui=0.95,
+        **configuration,
+    )
+    query = {**QUERY, "topP": 0.3, "top_p": 0.3}
+    settings = {"topP": 0.2, "top_p": 0.2, "temperature": 1.5}
+    if streaming:
+        assert list(transport.provider.llm.process_stream(query, settings, {})) == [
+            {"chunk": {"text": "Answer"}},
+            {
+                "footer": {
+                    "promptTokens": 8,
+                    "completionTokens": 5,
+                    "finishReason": "stop",
+                }
+            },
+        ]
+    else:
+        assert transport.provider.llm.process(query, settings, {}) == {
+            "text": "Answer",
+            "promptTokens": 8,
+            "completionTokens": 5,
+            "finishReason": "stop",
+        }
+    transport.send.assert_called_once()
+    _, request = transport.send.call_args.args
+    instance = json.loads(request.body)["instances"][0]
+    assert len(instance.pop("cache_salt")) == 43
+    expected = {
+        "@requestFormat": "chatCompletions",
+        "messages": QUERY["messages"],
+        "max_tokens": 512,
+        "temperature": 0.4,
+        "reasoning_effort": "high",
+    }
+    if configuration.get("top_p") is not None and configuration["top_p"] not in (
+        "",
+        "  ",
+    ):
+        expected["top_p"] = float(configuration["top_p"])
+    assert instance == expected
+    assert transport.send.call_args.kwargs["verify"] is True
+    assert transport.send.call_args.kwargs["timeout"] == 60
+    if transport.endpoint_type == "PRIVATE_PSC":
+        assert (
+            request.url
+            == f"https://{transport.psc_address}/v1/{transport.resource}:predict"
+        )
+        transport.provider.endpoint_class.assert_not_called()
+    else:
+        assert (
+            request.url
+            == f"https://dedicated.example.invalid/v1/{transport.resource}:predict"
+        )
+        transport.provider.private.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        False,
+        0,
+        -0.01,
+        1.01,
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        "0.95",
+        "PRIVATE_MARKER",
+        [],
+        {},
+    ],
+)
+def test_invalid_top_p_is_rejected_before_gpt_oss_setup(sdk_transport, value):
+    with pytest.raises(TypeError, match="top_p must be a finite number") as error:
+        configure_transport(sdk_transport, top_p=value)
+    assert "PRIVATE_MARKER" not in str(error.value)
+    sdk_transport.provider.init.assert_not_called()
+    sdk_transport.getter.assert_not_called()
+    sdk_transport.send.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 @pytest.mark.parametrize("reasoning_effort", ["low", "medium", "high"])
 def test_transport_serializes_request_and_returns_dictionary(
     sdk_transport,
@@ -670,7 +778,7 @@ def test_cache_setting_descriptor_is_gpt_oss_only():
 @pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
 def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker, enabled):
     transport = sdk_transport
-    configure_transport(transport, bypassPrefixCache=enabled)
+    configure_transport(transport, bypassPrefixCache=enabled, top_p=0.75)
     success = transport.response
     unauthorized = requests.Response()
     unauthorized.status_code = 401
@@ -692,20 +800,29 @@ def test_sdk_auth_retry_uses_fresh_salt(sdk_transport, mocker, enabled):
     else:
         assert all("cache_salt" not in body["instances"][0] for body in bodies)
     assert bodies[0] == bodies[1]
+    assert bodies[0]["instances"][0]["top_p"] == 0.75
     assert (
         requests_sent[1].headers["Authorization"] == "Bearer unit-test-refreshed-token"
     )
 
 
 @pytest.mark.parametrize("sdk_transport", ["DEDICATED", "PRIVATE_PSC"], indirect=True)
-def test_rejected_salt_does_not_trigger_unsalted_retry(sdk_transport):
+@pytest.mark.parametrize("rejected_parameter", ["cache_salt", "top_p"])
+def test_rejected_parameter_does_not_trigger_fallback_without_it(
+    sdk_transport, rejected_parameter
+):
     transport = sdk_transport
-    configure_transport(transport)
+    configure_transport(transport, top_p=0.8)
     transport.response.status_code = 400
-    transport.response._content = b'{"error":"unsupported cache_salt"}'
+    transport.response._content = json.dumps(
+        {"error": f"unsupported {rejected_parameter}"}
+    ).encode()
     with pytest.raises(gpt_oss.GPTOSSError):
         transport.provider.llm.process(QUERY, {}, {})
     transport.send.assert_called_once()
+    instance = json.loads(transport.send.call_args.args[1].body)["instances"][0]
+    assert instance["top_p"] == 0.8
+    assert "cache_salt" in instance
 
 
 def test_sdk_non_dedicated_endpoint_is_rejected_before_prediction(sdk_transport):
@@ -1036,7 +1153,7 @@ def test_psc_tls_uses_configured_ca_bundle_and_closes_session(
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("endpoint_id", ["test-20b", "test-120b"])
-def test_routes_preserve_multi_turn_json_text_cache_and_top_p_inactivity(
+def test_routes_preserve_multi_turn_json_text_cache_and_legacy_top_p_inactivity(
     sdk_transport, enabled, streaming, endpoint_id
 ):
     configure_transport(
@@ -1046,6 +1163,7 @@ def test_routes_preserve_multi_turn_json_text_cache_and_top_p_inactivity(
         max_tokens=2048,
         temperature=0.3,
         reasoning_effort="medium",
+        top_p=0.8,
         top_p_ui=0.1,
     )
     answer = '{"classification": "neutral"}'
@@ -1091,6 +1209,7 @@ def test_routes_preserve_multi_turn_json_text_cache_and_top_p_inactivity(
             "max_tokens": 2048,
             "temperature": 0.3,
             "reasoning_effort": "medium",
+            "top_p": 0.8,
         }
         assert call.kwargs["timeout"] == 60
         assert call.kwargs["verify"] is True

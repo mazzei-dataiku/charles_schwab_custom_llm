@@ -47,11 +47,10 @@
       "mandatory": false
     },
     {
-      "name": "top_p_ui",
+      "name": "top_p",
       "label": "Top-p",
       "type": "DOUBLE",
-      "description": "Nucleus sampling probability mass (0-1). Temporary UI-only setting for visual inspection; not yet connected to the inference request.",
-      "defaultValue": 0.95,
+      "description": "Optional nucleus sampling probability mass (greater than 0 and at most 1). Leave blank to use the serving model's default. Interacts with Temperature; vLLM uses greedy sampling at Temperature 0. Requires a compatible vLLM serving container.",
       "mandatory": false
     },
     {

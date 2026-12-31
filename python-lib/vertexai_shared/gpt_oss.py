@@ -47,6 +47,21 @@ class GPTOSSError(RuntimeError):
     """A provider failure whose message is safe to display in DSS."""
 
 
+def validate_top_p(value):
+    """Normalize the optional vLLM sampling value; zero is not supported."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 < value <= 1
+    ):
+        raise TypeError(
+            "Invalid model setting: top_p must be a finite number in (0, 1] or unset"
+        )
+    return float(value)
+
+
 def validate_generation_settings(config):
     max_tokens = config.get("max_tokens")
     if max_tokens is None:
@@ -81,6 +96,8 @@ def validate_generation_settings(config):
         "temperature": float(temperature),
         "reasoning_effort": reasoning_effort,
         "bypassPrefixCache": bypass_prefix_cache,
+        # Never promote a persisted visual-only top_p_ui value into inference.
+        "top_p": validate_top_p(config.get("top_p")),
     }
 
 
@@ -92,7 +109,9 @@ def build_chat_instances(
     temperature,
     reasoning_effort="low",
     bypassPrefixCache=True,
+    top_p=None,
 ):
+    top_p = validate_top_p(top_p)
     if settings is None:
         settings = {}
     if not isinstance(settings, dict):
@@ -131,6 +150,7 @@ def build_chat_instances(
             "max_tokens": max_tokens,
             "temperature": temperature,
             "reasoning_effort": reasoning_effort,
+            **({"top_p": top_p} if top_p is not None else {}),
             **({"cache_salt": secrets.token_urlsafe(32)} if bypassPrefixCache else {}),
         }
     ]

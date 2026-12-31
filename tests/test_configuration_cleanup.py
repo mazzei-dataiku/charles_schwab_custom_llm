@@ -38,7 +38,7 @@ def provider_module(name):
                 ("location", "Location", "STRING", False, "global"),
                 ("max_output_tokens", "Max output tokens", "INT", False, 1024),
                 ("temperature", "Temperature", "DOUBLE", False, 0.2),
-                ("top_p_ui", "Top-p", "DOUBLE", False, 0.95),
+                ("top_p", "Top-p", "DOUBLE", False, None),
                 (
                     "thought_signature_compat_mode",
                     "Thought signature compatibility mode",
@@ -124,7 +124,7 @@ def provider_module(name):
                 ("endpoint_id", "Vertex Endpoint ID", "STRING", True, None),
                 ("max_tokens", "Max output tokens", "INT", False, 1024),
                 ("temperature", "Temperature", "DOUBLE", False, 0.0),
-                ("top_p_ui", "Top-p", "DOUBLE", False, 0.95),
+                ("top_p", "Top-p", "DOUBLE", False, None),
                 ("reasoning_effort", "Reasoning effort", "SELECT", False, "low"),
                 (
                     "bypassPrefixCache",
@@ -148,7 +148,7 @@ def test_standardized_configuration_order_labels_types_and_defaults(name, expect
             assert "defaultValue" not in param
 
 
-def test_top_p_ui_and_endpoint_controls_match_gemma():
+def test_top_p_optional_controls_and_endpoint_controls_match_gemma():
     fields = {
         name: {
             p["name"]: p
@@ -158,17 +158,109 @@ def test_top_p_ui_and_endpoint_controls_match_gemma():
     }
     gemma = fields["gemma-4"]
     for name in ("gemini-flash", "gpt-oss"):
-        top_p = fields[name]["top_p_ui"]
-        # Compare every control attribute, including any future numeric constraints.
-        assert {k: v for k, v in top_p.items() if k not in ("name", "description")} == {
-            k: v for k, v in gemma["topp"].items() if k not in ("name", "description")
-        }
-        assert top_p["description"].startswith(gemma["topp"]["description"])
-        assert "not yet connected to the inference request" in top_p["description"]
+        top_p = fields[name]["top_p"]
+        assert top_p["type"] == gemma["topp"]["type"] == "DOUBLE"
+        assert top_p["label"] == gemma["topp"]["label"] == "Top-p"
+        assert top_p["mandatory"] is False
+        assert "defaultValue" not in top_p
+        assert "top_p_ui" not in fields[name]
+        assert "Leave blank" in top_p["description"]
     endpoint = fields["gpt-oss"]["endpoint_type_ui"]
     assert endpoint["selectChoices"] == gemma["endpoint_type"]["selectChoices"]
     assert endpoint["description"] == gemma["endpoint_type"]["description"]
     assert "endpoint_type" not in fields["gpt-oss"]
+
+
+@pytest.mark.parametrize(
+    "name,label",
+    [
+        ("gemini-flash", "Vertex AI Gemini Flash"),
+        ("gemma-4", "Vertex AI Gemma 4"),
+        ("gpt-oss", "Vertex AI GPT-OSS (20B / 120B)"),
+    ],
+)
+def test_model_display_labels_preserve_component_paths(name, label):
+    assert (
+        descriptor(ROOT / "python-llms" / name / "llm.json")["meta"]["label"] == label
+    )
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        (
+            "gemini-flash",
+            {
+                "max_output_tokens": 1024,
+                "temperature": 0.2,
+                "top_p": None,
+                "thought_signature_compat_mode": False,
+            },
+        ),
+        (
+            "gemma-4",
+            {
+                "max_tokens": 128,
+                "temperature": 0.2,
+                "topp": 0.95,
+                "endpoint_type": "PRIVATE_PSC",
+            },
+        ),
+        (
+            "gpt-oss",
+            {
+                "max_tokens": 1024,
+                "temperature": 0.0,
+                "top_p": None,
+                "reasoning_effort": "low",
+                "bypassPrefixCache": True,
+            },
+        ),
+    ],
+)
+def test_source_chat_defaults_match_runtime_fallbacks(name, expected, mocker):
+    module = provider_module(name)
+    mocker.patch.object(module.vertex_auth, "build_credentials", return_value=None)
+    if name != "gemini-flash":
+        mocker.patch.object(module.vertex_client, "init_aiplatform")
+        endpoint = mocker.patch.object(module.vertex_client, "build_endpoint")
+        endpoint.return_value.dedicated_endpoint_enabled = True
+    if name == "gpt-oss":
+        mocker.patch.object(module.gpt_oss, "build_authorized_session")
+    model = module.MyLLM()
+    model.set_config(
+        {"endpoint_id": "test-endpoint"},
+        {
+            "project_id": "test-project",
+            "location": "us-central1",
+            "psc_address": "10.0.0.1",
+        },
+    )
+    assert {key: model._config[key] for key in expected} == expected
+
+
+@pytest.mark.parametrize("name", ["gemini-flash", "gemma-4", "gpt-oss"])
+def test_explicit_saved_generation_values_override_schema_defaults(name, mocker):
+    module = provider_module(name)
+    mocker.patch.object(module.vertex_auth, "build_credentials", return_value=None)
+    if name != "gemini-flash":
+        mocker.patch.object(module.vertex_client, "init_aiplatform")
+        endpoint = mocker.patch.object(module.vertex_client, "build_endpoint")
+        endpoint.return_value.dedicated_endpoint_enabled = True
+    if name == "gpt-oss":
+        mocker.patch.object(module.gpt_oss, "build_authorized_session")
+    token_key = "max_output_tokens" if name == "gemini-flash" else "max_tokens"
+    model = module.MyLLM()
+    model.set_config(
+        {"endpoint_id": "test-endpoint", token_key: 8192, "temperature": 0.7},
+        {
+            "project_id": "test-project",
+            "location": "us-central1",
+            "psc_address": "10.0.0.1",
+        },
+    )
+    assert model._config[token_key] == 8192
+    assert model._config["temperature"] == 0.7
 
 
 def test_provider_icons_and_embedding_descriptor_defaults():

@@ -56,12 +56,11 @@
       "defaultValue": 0.2
     },
     {
-      "name": "top_p_ui",
+      "name": "top_p",
       "label": "Top-p",
       "type": "DOUBLE",
-      "description": "Nucleus sampling probability mass (0-1). Temporary UI-only setting for visual inspection; not yet connected to the inference request.",
-      "mandatory": false,
-      "defaultValue": 0.95
+      "description": "Optional nucleus sampling probability mass (0-1 inclusive). Leave blank to use the model's default. Interacts with Temperature. Gemini 3.6 Flash and later ignore custom sampling values, including Top-p.",
+      "mandatory": false
     },
     {
       "name": "thought_signature_compat_mode",

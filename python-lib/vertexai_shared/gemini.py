@@ -624,13 +624,29 @@ def dataiku_tool_outputs_to_gemini(*, query_messages, prior_tool_calls):
     return [{"role": "user", "parts": parts}]
 
 
-def build_generation_config(*, max_output_tokens: int, temperature: float):
+def validate_top_p(value):
+    """Normalize an optional Gemini nucleus sampling probability, including zero."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 <= value <= 1
+    ):
+        raise TypeError(
+            "Invalid model setting: top_p must be a finite number in [0, 1] or unset"
+        )
+    return float(value)
+
+
+def build_generation_config(*, max_output_tokens: int, temperature: float, top_p=None):
+    top_p = validate_top_p(top_p)
     cfg = {}
     if max_output_tokens is not None:
         cfg["maxOutputTokens"] = int(max_output_tokens)
     if temperature is not None:
         cfg["temperature"] = float(temperature)
-    return cfg
+    return {**cfg, **({"topP": top_p} if top_p is not None else {})}
 
 
 def invoke_generate_content(*, url: str, bearer_token: str, payload: dict, timeout_s=60):

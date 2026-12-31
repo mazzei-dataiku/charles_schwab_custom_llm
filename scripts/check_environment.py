@@ -9,6 +9,7 @@ from pathlib import Path
 from google.api_core import exceptions
 from google.auth.transport.requests import AuthorizedSession, Request
 from google.cloud import aiplatform
+from google.cloud.aiplatform_v1.types import GenerationConfig
 from google.oauth2 import service_account
 from requests import exceptions as requests_exceptions
 from requests_toolbelt.adapters.socket_options import TCPKeepAliveAdapter
@@ -47,6 +48,12 @@ def main() -> None:
     assert callable(Request)
     assert callable(TCPKeepAliveAdapter)
     assert callable(service_account.Credentials.from_service_account_info)
+    assert "top_p" in GenerationConfig.meta.fields
+    for top_p in (0.0, 0.95, 1.0):
+        assert (
+            json.loads(GenerationConfig.to_json(GenerationConfig(top_p=top_p)))["topP"]
+            == top_p
+        )
     assert issubclass(exceptions.DeadlineExceeded, exceptions.GoogleAPIError)
     assert issubclass(requests_exceptions.Timeout, requests_exceptions.RequestException)
     sys.path.insert(0, str(root / "python-lib"))
@@ -72,6 +79,7 @@ def main() -> None:
             print(f"SDK API contract: FAIL: {mismatch}")
         raise SystemExit(1)
     print("SDK endpoint API contracts: PASS")
+    print("SDK Gemini top_p -> topP serialization, including zero: PASS")
 
 
 if __name__ == "__main__":

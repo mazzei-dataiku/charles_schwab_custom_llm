@@ -48,6 +48,7 @@ See the [development guide](docs/development.md) for additional testing, linting
 | --- | --- |
 | [Architecture](docs/architecture.md) | Components, provider entrypoints, and repository layout |
 | [Setup](docs/setup.md) | Installation, prerequisites, authentication, and credential handling |
+| [Model configuration](docs/configuration.md) | Defaults, optional Top-p migration, field order, and manual DSS validation |
 | [Deployment](docs/deployment.md) | Packaging and installation |
 | [Embeddings](docs/embeddings.md) | Embedding backends, configuration, and document/query hints |
 | [Embedding validation history](docs/embedding-validation-history.md) | Knowledge Bank testing evidence and validation history |

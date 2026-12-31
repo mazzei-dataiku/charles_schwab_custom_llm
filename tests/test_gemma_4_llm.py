@@ -31,6 +31,34 @@ def test_default_model_variant_instruction_tuned(monkeypatch):
     assert llm._config["model_variant"] == "INSTRUCTION_TUNED"
 
 
+@pytest.mark.parametrize("top_p", [0.1, 0.95, 1.0])
+def test_existing_gemma_top_p_validation_storage_and_payload_omission(mocker, top_p):
+    module = _load_gemma_4_module()
+    mocker.patch.object(module.vertex_auth, "build_credentials", return_value=None)
+    mocker.patch.object(module.vertex_client, "init_aiplatform")
+    mocker.patch.object(module.vertex_client, "build_endpoint")
+    model = module.MyLLM()
+    model.set_config(
+        {"endpoint_id": "test-endpoint", "endpoint_type": "DEDICATED", "topp": top_p},
+        {"project_id": "test-project", "location": "us-central1"},
+    )
+    assert model._config["topp"] == top_p
+    # Preserve the existing Gemma behavior; forwarding topp is a separate fix.
+    query = {"messages": [{"role": "user", "content": "example"}]}
+    assert model.build_base_instances("example") == [
+        {"prompt": "example", "max_tokens": 128}
+    ]
+    assert model.build_chat_instances(query) == [
+        {
+            "@requestFormat": "chatCompletions",
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "example"}]}
+            ],
+            "max_tokens": 128,
+        }
+    ]
+
+
 def test_invalid_model_variant_raises():
     module = _load_gemma_4_module()
     llm = module.MyLLM()
